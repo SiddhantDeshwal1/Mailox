@@ -30,6 +30,15 @@ Mailox recognizes a broad spectrum of email types — from professional correspo
 
 Mailox runs wherever you need it — pass an email and get a clean classification back in seconds. Integrate it into your workflow with a simple API call or command-line invocation.
 
+## Repository Structure
+
+- [services/mailox-web](services/mailox-web/README.md) — Next.js App Router frontend, demo authentication, unit/E2E test suites, and production Dockerfile.
+- `services/mailox-ai` — Python AI email classification service.
+- [services/mailox-backend](services/mailox-backend/README.md) — Reserved placeholder for the future Mailox API.
+- [services/mailox-db](services/mailox-db/README.md) — Reserved placeholder for PostgreSQL schema and migrations.
+- `deploy/` — Caddy config, rootless Podman Quadlet units, Ansible bootstrap/deploy playbooks, and operational scripts.
+- `.github/workflows/` — Continuous integration and production release workflows for `mailox-web`.
+
 ---
 
 *Mailox — your inbox, intelligently organized.*

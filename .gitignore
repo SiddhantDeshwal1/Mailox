@@ -2,6 +2,7 @@ src/Email_Classification/Models/sample.txt
 testing/Model_Testing/sample_email.txt
 .env
 .env.*
+!.env.example
 .envrc
 .hf/
 .pipcache/
@@ -10,3 +11,11 @@ testing/Model_Testing/sample_email.txt
 *.egg-info/
 __pycache__/
 *.pyc
+node_modules/
+services/mailox-web/.next/
+services/mailox-web/out/
+services/mailox-web/coverage/
+services/mailox-web/playwright-report/
+services/mailox-web/test-results/
+*.tsbuildinfo
+*.retry
