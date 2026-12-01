@@ -21,7 +21,8 @@ permissions:
 jobs:
   build-and-push:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     outputs:
       image_digest: ${{ steps.build.outputs.digest }}
       image_sha: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -30,9 +31,6 @@ jobs:
         uses: actions/checkout@v4
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@v3
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -63,6 +61,7 @@ jobs:
     needs: build-and-push
     environment: production
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       VPS_HOST: ${{ secrets.VPS_HOST }}
       VPS_USER: ${{ secrets.VPS_USER }}
@@ -79,8 +78,12 @@ jobs:
       - name: Configure SSH and Ansible
         run: |
           set -euo pipefail
-          if [ -z "${VPS_HOST}" ] || [ -z "${VPS_USER}" ] || [ -z "${VPS_SSH_KEY}" ]; then
-            echo "Missing required VPS SSH secrets (VPS_HOST, VPS_USER, VPS_SSH_KEY)." >&2
+          missing=()
+          [ -z "${VPS_HOST}" ] && missing+=("VPS_HOST")
+          [ -z "${VPS_USER}" ] && missing+=("VPS_USER")
+          [ -z "${VPS_SSH_KEY}" ] && missing+=("VPS_SSH_KEY")
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "Missing required secrets in GitHub environment 'production' (or repository secrets): ${missing[*]}" >&2
             exit 1
           fi
 
@@ -89,7 +92,7 @@ jobs:
           printf '%s\n' "${VPS_SSH_KEY}" > "${HOME}/.ssh/vps_deploy_key"
           chmod 600 "${HOME}/.ssh/vps_deploy_key"
 
-          ssh-keyscan -p "${VPS_PORT}" -H "${VPS_HOST}" >> "${HOME}/.ssh/known_hosts"
+          ssh-keyscan -T 10 -p "${VPS_PORT}" -H "${VPS_HOST}" >> "${HOME}/.ssh/known_hosts"
           chmod 644 "${HOME}/.ssh/known_hosts"
 
           if ! command -v ansible-playbook >/dev/null 2>&1; then
@@ -102,7 +105,8 @@ jobs:
         run: |
           set -euo pipefail
           PREV_IMAGE="$(ssh -i "${HOME}/.ssh/vps_deploy_key" -p "${VPS_PORT}" -o BatchMode=yes "${VPS_USER}@${VPS_HOST}" \
-            'if id mailox >/dev/null 2>&1; then
+            'cd /tmp
+             if id mailox >/dev/null 2>&1; then
                MAILOX_UID="$(id -u mailox)"
                sudo -n runuser -u mailox -- env HOME=/home/mailox XDG_RUNTIME_DIR="/run/user/${MAILOX_UID}" podman inspect --format "{{.ImageName}}" mailox-web 2>/dev/null || true
              else
