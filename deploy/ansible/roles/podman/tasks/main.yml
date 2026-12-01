@@ -25,15 +25,47 @@
     - { path: /home/mailox/.config/containers, mode: '0755' }
     - { path: /home/mailox/.config/containers/systemd, mode: '0755' }
     - { path: /home/mailox/.config/mailox, mode: '0700' }
+    - { path: /home/mailox/.config/systemd, mode: '0755' }
+    - { path: /home/mailox/.config/systemd/user, mode: '0755' }
+    - { path: /home/mailox/.config/systemd/user/podman-auto-update.timer.d, mode: '0755' }
+    - { path: /home/mailox/.config/systemd/user/podman-auto-update.service.d, mode: '0755' }
     - { path: /home/mailox/.local, mode: '0755' }
     - { path: /home/mailox/.local/share, mode: '0755' }
     - { path: /home/mailox/.local/share/mailox, mode: '0755' }
     - { path: /home/mailox/bin, mode: '0755' }
 
+- name: Copy podman-auto-update.timer systemd drop-in
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../systemd/podman-auto-update-timer.conf"
+    dest: /home/mailox/.config/systemd/user/podman-auto-update.timer.d/override.conf
+    owner: mailox
+    group: mailox
+    mode: '0644'
+  register: timer_dropin
+
+- name: Copy podman-auto-update.service systemd drop-in
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../systemd/podman-auto-update-service.conf"
+    dest: /home/mailox/.config/systemd/user/podman-auto-update.service.d/override.conf
+    owner: mailox
+    group: mailox
+    mode: '0644'
+  register: service_dropin
+
 - name: Ensure user systemd manager is running for mailox
   ansible.builtin.systemd:
     name: "user@{{ mailox_uid }}.service"
     state: started
+
+- name: Reload user systemd daemon for mailox
+  ansible.builtin.command: >
+    runuser -u mailox -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user daemon-reload
+  args:
+    chdir: /home/mailox
+  when: timer_dropin.changed or service_dropin.changed
 
 - name: Check if podman-auto-update.timer is enabled for mailox
   ansible.builtin.command: >
@@ -41,6 +73,8 @@
     XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
     systemctl --user is-enabled podman-auto-update.timer
+  args:
+    chdir: /home/mailox
   register: podman_auto_update_enabled
   failed_when: false
   changed_when: false
@@ -51,6 +85,8 @@
     XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
     systemctl --user is-active podman-auto-update.timer
+  args:
+    chdir: /home/mailox
   register: podman_auto_update_active
   failed_when: false
   changed_when: false
@@ -61,4 +97,16 @@
     XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
     systemctl --user enable --now podman-auto-update.timer
+  args:
+    chdir: /home/mailox
   when: podman_auto_update_enabled.rc != 0 or podman_auto_update_active.rc != 0
+
+- name: Restart podman-auto-update.timer for mailox
+  ansible.builtin.command: >
+    runuser -u mailox -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user restart podman-auto-update.timer
+  args:
+    chdir: /home/mailox
+  when: timer_dropin.changed and podman_auto_update_active.rc == 0

@@ -9,5 +9,6 @@
     ghcr_username: "{{ lookup('env', 'GHCR_USERNAME') | default('', true) }}"
     ghcr_token: "{{ lookup('env', 'GHCR_TOKEN') | default('', true) }}"
   roles:
+    - podman
     - caddy
     - mailox-web

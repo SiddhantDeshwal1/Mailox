@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+export PATH="/usr/local/bin:/usr/bin:/bin${PATH:+:$PATH}"
+
 LOCAL_URL="${LOCAL_URL:-http://127.0.0.1:3002/api/health}"
 PUBLIC_URL="${PUBLIC_URL:-https://mailox.me/api/health}"
 SKIP_PUBLIC="${SKIP_PUBLIC:-0}"
