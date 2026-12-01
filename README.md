@@ -39,6 +39,19 @@ Mailox runs wherever you need it — pass an email and get a clean classificatio
 - `deploy/` — Caddy config, rootless Podman Quadlet units, Ansible bootstrap/deploy playbooks, and operational scripts.
 - `.github/workflows/` — Continuous integration and production release workflows for `mailox-web`.
 
+## Production Deployment
+
+`mailox-web` uses a pull-based production deployment flow with zero VPS SSH secrets required in GitHub:
+
+1. **CI & Image Publish (GitHub Actions)**:
+   - `.github/workflows/mailox-web-ci.yml` runs quality checks and verifies the `linux/arm64` container build on `ubuntu-24.04-arm`.
+   - On CI success on `main`, `.github/workflows/mailox-web-release.yml` builds the `linux/arm64` image on `ubuntu-24.04-arm` and pushes `ghcr.io/siddhantdeshwal1/mailox-web:production` to GitHub Container Registry (GHCR).
+
+2. **Pull-Based Rollout (Oracle VPS)**:
+   - A one-time Ansible bootstrap (`deploy/ansible/bootstrap.yml`) provisions rootless Podman Quadlet units, `podman-auto-update.timer`, and Caddy (`mailox.me` -> `127.0.0.1:3002`).
+   - `podman-auto-update.timer` polls GHCR every 2 minutes for new digests on `ghcr.io/siddhantdeshwal1/mailox-web:production`.
+   - Rollouts are health-gated (`Notify=healthy` on `/api/health`) with automatic rollback (`--rollback`) if the new container fails health checks.
+
 ---
 
 *Mailox — your inbox, intelligently organized.*

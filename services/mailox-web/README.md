@@ -96,6 +96,26 @@ podman run --rm \
 
 The container exposes `3000` and includes a `HEALTHCHECK` polling `http://127.0.0.1:3000/api/health`.
 
+## Production Deployment
+
+Production deploys use a pull-based workflow so GitHub Actions never needs SSH access or VPS secrets:
+
+```text
+push to main
+  -> mailox-web-ci.yml (checks + linux/arm64 build verification on ubuntu-24.04-arm)
+  -> mailox-web-release.yml (builds linux/arm64 on ubuntu-24.04-arm, pushes ghcr.io/siddhantdeshwal1/mailox-web:production)
+  -> Oracle VPS podman-auto-update.timer (polls GHCR every 2 minutes)
+  -> Health-gated rollout (Notify=healthy on /api/health, automatic --rollback on failure)
+  -> Caddy reverse proxy (mailox.me -> 127.0.0.1:3002)
+```
+
+- **GitHub Actions (`mailox-web-ci.yml` -> `mailox-web-release.yml`)**:
+  - `mailox-web-ci.yml` runs formatting, lint, type-check, unit tests, E2E tests, `pnpm build`, and a `linux/arm64` image build check on `ubuntu-24.04-arm`.
+  - After CI passes on `main`, `mailox-web-release.yml` builds the `linux/arm64` image on `ubuntu-24.04-arm` and pushes `ghcr.io/siddhantdeshwal1/mailox-web:production` to GHCR (zero VPS SSH secrets required in GitHub).
+- **Oracle VPS (one-time bootstrap + auto-update)**:
+  - Run `deploy/ansible/bootstrap.yml` once to configure the host, Caddy (`mailox.me` -> `127.0.0.1:3002`), rootless Podman Quadlet units, and `podman-auto-update.timer`.
+  - `podman-auto-update.timer` polls GHCR every 2 minutes and rolls out new `:production` digests health-gated (`Notify=healthy` on `/api/health`), triggering automatic rollback (`--rollback`) if health checks fail.
+
 ## `AuthAdapter` Design (`mailox-backend` Integration)
 
 Authentication is isolated behind an `AuthAdapter` abstraction so the UI, route guards, and cookie session lifecycle remain decoupled from where credentials are verified:
