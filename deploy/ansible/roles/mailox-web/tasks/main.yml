@@ -68,6 +68,7 @@
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
     podman login ghcr.io -u {{ ghcr_username | quote }} --password-stdin
   args:
+    chdir: /home/mailox
     stdin: "{{ ghcr_token }}"
   when:
     - ghcr_username is defined
@@ -83,6 +84,8 @@
     XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
     systemctl --user daemon-reload
+  args:
+    chdir: /home/mailox
   when: quadlet_unit.changed
 
 - name: Pull, restart, verify, and rollback on failure via deploy-web.sh
@@ -94,4 +97,6 @@
     SKIP_PUBLIC={{ skip_public | default('0', true) | quote }}
     /home/mailox/bin/deploy-web.sh
     {{ target_image | default('ghcr.io/siddhantdeshwal1/mailox-web:production', true) | quote }}
+  args:
+    chdir: /home/mailox
   when: mailox_web_deploy | default(false) | bool

@@ -8,6 +8,7 @@ if [[ "$(id -u)" -eq 0 ]] && id -u mailox >/dev/null 2>&1; then
             fwd_env+=("${var}=${!var}")
         fi
     done
+    cd /home/mailox
     exec runuser -u mailox -- env ${fwd_env[@]+"${fwd_env[@]}"} "$0" "$@"
 fi
 
