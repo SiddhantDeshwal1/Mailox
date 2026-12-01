@@ -2,7 +2,7 @@ import os
 import re
 import random
 
-output_dir = "services/invox-ai/tests/features/email_classification/email_dataset/"
+output_dir = "services/mailox-ai/tests/features/email_classification/email_dataset/"
 
 def generate_random_attachment():
     prefix = random.choice(["Document", "Report", "Summary", "Details", "Invoice_Draft", "Brief", "Scan"])

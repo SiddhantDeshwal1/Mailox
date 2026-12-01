@@ -15,8 +15,8 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/../../../../.." && pwd)"
 DATASET_DIR="$SCRIPT_DIR/email_dataset"
 ANSWERS_FILE="$DATASET_DIR/answer.txt"
 
-SERVICE_PATH="$PROJECT_ROOT/services/invox-ai/src/invox/features/email_classification/service.py"
-export PYTHONPATH="$PROJECT_ROOT/services/invox-ai/src"
+SERVICE_PATH="$PROJECT_ROOT/services/mailox-ai/src/mailox/features/email_classification/service.py"
+export PYTHONPATH="$PROJECT_ROOT/services/mailox-ai/src"
 
 # Use the globally active environment (Conda in Lightning Studio)
 PYTHON_BIN="$PROJECT_ROOT/.venv/bin/python"

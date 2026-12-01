@@ -3,10 +3,10 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "invox-ai"
+name = "mailox-ai"
 version = "0.1.0"
-description = "AI services for Invox"
-authors = [{name = "Invox Team", email = "dev@invox.com"}]
+description = "AI services for Mailox"
+authors = [{name = "Mailox Team", email = "dev@mailox.com"}]
 dependencies = [
     "transformers",
     "torch",

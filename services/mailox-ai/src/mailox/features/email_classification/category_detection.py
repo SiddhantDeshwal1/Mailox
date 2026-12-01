@@ -3,7 +3,7 @@ import os
 from dotenv import load_dotenv
 from huggingface_hub import hf_hub_download
 from llama_cpp import Llama
-from invox.features.email_classification.categories import (
+from mailox.features.email_classification.categories import (
     get_parent_labels,
     get_child_labels,
 )

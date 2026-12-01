@@ -1,8 +1,8 @@
-# Invox
+# Mailox
 
 Smart email classification that organizes your inbox automatically.
 
-Invox reads your incoming emails and intelligently sorts them into meaningful categories — so you never have to manually triage your inbox again. It separates spam from real messages, then routes each email to the right place: work, finance, travel, purchases, personal, and more.
+Mailox reads your incoming emails and intelligently sorts them into meaningful categories — so you never have to manually triage your inbox again. It separates spam from real messages, then routes each email to the right place: work, finance, travel, purchases, personal, and more.
 
 No rules to write. No folders to set up. Just drop in an email and get back a clean classification — fast, accurate, and entirely automated.
 
@@ -13,9 +13,9 @@ No rules to write. No folders to set up. Just drop in an email and get back a cl
 - **Understands nuance** — distinguishes a work project update from a project invoice, a personal email from a social invitation
 - **Works out of the box** — no training data, no manual configuration, no ongoing maintenance
 
-## Why Invox
+## Why Mailox
 
-| Instead of this | Invox does this |
+| Instead of this | Mailox does this |
 |---|---|
 | Manually reading and sorting every email | Automatically classifies in seconds |
 | Writing complex filter rules that break | No rules needed — AI understands content |
@@ -24,12 +24,12 @@ No rules to write. No folders to set up. Just drop in an email and get back a cl
 
 ## What It Covers
 
-Invox recognizes a broad spectrum of email types — from professional correspondence and financial documents to travel itineraries, educational notices, security alerts, social messages, promotions, and personal matters. Each email gets sorted into a general category and a specific subcategory, giving you the right level of detail at a glance.
+Mailox recognizes a broad spectrum of email types — from professional correspondence and financial documents to travel itineraries, educational notices, security alerts, social messages, promotions, and personal matters. Each email gets sorted into a general category and a specific subcategory, giving you the right level of detail at a glance.
 
 ## Getting Started
 
-Invox runs wherever you need it — pass an email and get a clean classification back in seconds. Integrate it into your workflow with a simple API call or command-line invocation.
+Mailox runs wherever you need it — pass an email and get a clean classification back in seconds. Integrate it into your workflow with a simple API call or command-line invocation.
 
 ---
 
-*Invox — your inbox, intelligently organized.*
+*Mailox — your inbox, intelligently organized.*

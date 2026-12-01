@@ -1,7 +1,7 @@
-# services/invox-ai/src/invox/features/email_classification/categories.py
+# services/mailox-ai/src/mailox/features/email_classification/categories.py
 
 """
-Hierarchical Email Categories for Invox AI.
+Hierarchical Email Categories for Mailox AI.
 Used for Top-down Multi-step Hierarchical (TMH) zero-shot classification.
 """
 

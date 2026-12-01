@@ -34,15 +34,15 @@ HF_TOKEN = os.getenv("HF_TOKEN")
 hf_logging.set_verbosity_info()
 
 print("\n" + "=" * 50, file=sys.stderr)
-print("⚙️  INITIALIZING INVOX AI CLASSIFICATION PIPELINE", file=sys.stderr)
+print("⚙️  INITIALIZING MAILOX AI CLASSIFICATION PIPELINE", file=sys.stderr)
 print("=" * 50, file=sys.stderr)
 
 try:
     print("[INIT] Loading Spam Detection Module...", file=sys.stderr)
-    from invox.features.email_classification.spam_detection import check_is_spam
+    from mailox.features.email_classification.spam_detection import check_is_spam
 
     print("[INIT] Loading Category Detection Module...", file=sys.stderr)
-    from invox.features.email_classification.category_detection import (
+    from mailox.features.email_classification.category_detection import (
         classify_hierarchical,
     )
 

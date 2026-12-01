@@ -1,4 +1,4 @@
-# 📊 Invox Project - Detailed Analysis Report
+# 📊 Mailox Project - Detailed Analysis Report
 
 **Version:** 1.0  
 **Date:** 2026-02-25  
@@ -21,9 +21,9 @@
 
 ## 1. Project Overview
 
-### 1.1 What is Invox?
+### 1.1 What is Mailox?
 
-**Invox** is an AI services platform focused on **email classification** using Natural Language Processing (NLP). The project aims to automatically categorize incoming emails into predefined categories to streamline workflows and improve efficiency.
+**Mailox** is an AI services platform focused on **email classification** using Natural Language Processing (NLP). The project aims to automatically categorize incoming emails into predefined categories to streamline workflows and improve efficiency.
 
 ### 1.2 Primary Objective
 
@@ -80,7 +80,7 @@ python-dotenv
 ### 3.1 Directory Tree
 
 ```
-Invox/
+Mailox/
 ├── .env                                   # Environment variables (HF_TOKEN)
 ├── .gitignore                             # Git ignore rules
 ├── README.md                              # Project documentation
@@ -91,9 +91,9 @@ Invox/
 │   └── benchmarks/
 │       └── benchmark_all_models.sh       # Quick benchmark script
 └── services/
-    └── invox-ai/                         # Main service
+    └── mailox-ai/                        # Main service
         ├── pyproject.toml                 # Package configuration
-        ├── src/invox/
+        ├── src/mailox/
         │   ├── __init__.py
         │   ├── api/
         │   │   └── __init__.py           # API modules (placeholder)
@@ -316,7 +316,7 @@ python service.py <email_file.txt>
 
 ```bash
 # Run classification on a single email
-python services/invox-ai/src/invox/features/email_classification/service.py email.txt
+python services/mailox-ai/src/mailox/features/email_classification/service.py email.txt
 
 # Output:
 # cat: Work
@@ -484,10 +484,10 @@ requires = ["setuptools>=61.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "invox-ai"
+name = "mailox-ai"
 version = "0.1.0"
-description = "AI services for Invox"
-authors = [{name = "Invox Team", email = "dev@invox.com"}]
+description = "AI services for Mailox"
+authors = [{name = "Mailox Team", email = "dev@mailox.com"}]
 dependencies = [
     "transformers",
     "torch",
@@ -521,12 +521,12 @@ where = ["src"]
 
 | File Path                                                                         | Purpose                   |
 | --------------------------------------------------------------------------------- | ------------------------- |
-| `services/invox-ai/src/invox/features/email_classification/service.py`            | Main pipeline entry point |
-| `services/invox-ai/src/invox/features/email_classification/spam_detection.py`     | Spam filter module        |
-| `services/invox-ai/src/invox/features/email_classification/category_detection.py` | Category classifier       |
-| `services/invox-ai/src/invox/features/email_classification/categories.py`         | Category definitions      |
-| `services/invox-ai/tests/features/email_classification/test.sh`                   | Benchmark script          |
-| `services/invox-ai/tests/features/email_classification/generate_dataset.py`       | Test data generator       |
+| `services/mailox-ai/src/mailox/features/email_classification/service.py`          | Main pipeline entry point |
+| `services/mailox-ai/src/mailox/features/email_classification/spam_detection.py`   | Spam filter module        |
+| `services/mailox-ai/src/mailox/features/email_classification/category_detection.py`| Category classifier     |
+| `services/mailox-ai/src/mailox/features/email_classification/categories.py`       | Category definitions      |
+| `services/mailox-ai/tests/features/email_classification/test.sh`                 | Benchmark script          |
+| `services/mailox-ai/tests/features/email_classification/generate_dataset.py`     | Test data generator       |
 
 ### 8.3 Control Flow Summary
 
@@ -667,5 +667,5 @@ CONFIDENTIALITY NOTICE: The contents of this email message...
 ---
 
 _Generated: 2026-02-25_  
-_Project: Invox AI Services_  
+_Project: Mailox AI Services_  
 _Version: 1.0_

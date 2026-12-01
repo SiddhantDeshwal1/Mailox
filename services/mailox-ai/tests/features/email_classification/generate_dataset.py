@@ -3,7 +3,7 @@ import random
 import datetime
 
 # --- Configuration ---
-OUTPUT_DIR = "services/invox-ai/tests/features/email_classification/email_dataset"
+OUTPUT_DIR = "services/mailox-ai/tests/features/email_classification/email_dataset"
 ANSWER_FILE = os.path.join(OUTPUT_DIR, "answer.txt")
 NUM_EMAILS = 200
 

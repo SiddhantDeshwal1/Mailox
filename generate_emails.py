@@ -26,7 +26,7 @@ random.shuffle(dataset_labels)
 # We need at least 212 for 106 subcategories * 2
 num_emails = len(dataset_labels)
 
-output_dir = "services/invox-ai/tests/features/email_classification/email_dataset/"
+output_dir = "services/mailox-ai/tests/features/email_classification/email_dataset/"
 os.makedirs(output_dir, exist_ok=True)
 
 def generate_body(cat, subcat):

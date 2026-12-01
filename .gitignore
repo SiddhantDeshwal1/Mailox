@@ -7,3 +7,6 @@ testing/Model_Testing/sample_email.txt
 .pipcache/
 .npmcache/
 .aider*
+*.egg-info/
+__pycache__/
+*.pyc
