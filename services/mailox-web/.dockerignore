@@ -1,0 +1,23 @@
+# Dependencies and build artifacts
+node_modules
+.next
+out
+coverage
+playwright-report
+test-results
+
+# Tests and local/CI tooling configs
+tests
+vitest.config.ts
+playwright.config.ts
+eslint.config.mjs
+prettier.config.mjs
+
+# Environment files and secrets (never include in Docker context)
+.env*
+
+# Version control, docs, and logs
+.git
+.gitignore
+README.md
+*.log

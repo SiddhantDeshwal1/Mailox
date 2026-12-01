@@ -1,0 +1,9 @@
+all:
+  children:
+    vps:
+      hosts:
+        mailox_vps:
+          ansible_host: "{{ lookup('env', 'MAILOX_VPS_HOST') | default('127.0.0.1', true) }}"
+          ansible_user: "{{ lookup('env', 'MAILOX_VPS_USER') | default('opc', true) }}"
+          ansible_connection: "{{ 'local' if (lookup('env', 'DEPLOY_LOCAL') | default('false', true) | lower == 'true') else 'ssh' }}"
+          ansible_python_interpreter: /usr/bin/python3

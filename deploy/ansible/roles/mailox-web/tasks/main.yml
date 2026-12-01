@@ -1,0 +1,97 @@
+---
+- name: Lookup mailox user entry
+  ansible.builtin.getent:
+    database: passwd
+    key: mailox
+
+- name: Set mailox UID fact
+  ansible.builtin.set_fact:
+    mailox_uid: "{{ ansible_facts.getent_passwd['mailox'][1] }}"
+
+- name: Ensure required directories exist for mailox-web
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: mailox
+    group: mailox
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /home/mailox/.config/containers/systemd, mode: '0755' }
+    - { path: /home/mailox/.config/mailox, mode: '0700' }
+    - { path: /home/mailox/.local/share/mailox, mode: '0755' }
+    - { path: /home/mailox/bin, mode: '0755' }
+
+- name: Ensure user systemd manager is running for mailox
+  ansible.builtin.systemd:
+    name: "user@{{ mailox_uid }}.service"
+    state: started
+
+- name: Deploy mailox-web Quadlet unit
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../quadlet/mailox-web.container"
+    dest: /home/mailox/.config/containers/systemd/mailox-web.container
+    owner: mailox
+    group: mailox
+    mode: '0644'
+  register: quadlet_unit
+
+- name: Deploy web lifecycle scripts
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../scripts/{{ item }}"
+    dest: "/home/mailox/bin/{{ item }}"
+    owner: mailox
+    group: mailox
+    mode: '0755'
+  loop:
+    - deploy-web.sh
+    - rollback-web.sh
+    - verify-web.sh
+
+- name: Create placeholder mailox-web.env if missing
+  ansible.builtin.copy:
+    dest: /home/mailox/.config/mailox/mailox-web.env
+    content: |
+      # Managed placeholder created by Mailox bootstrap.
+      # Populate production environment variables on the VPS.
+      NODE_ENV=production
+      PORT=3000
+    owner: mailox
+    group: mailox
+    mode: '0600'
+    force: false
+
+- name: Configure GHCR registry credentials for mailox when provided
+  ansible.builtin.command: >
+    runuser -u mailox -- env
+    HOME=/home/mailox
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    podman login ghcr.io -u {{ ghcr_username | quote }} --password-stdin
+  args:
+    stdin: "{{ ghcr_token }}"
+  when:
+    - ghcr_username is defined
+    - ghcr_token is defined
+    - (ghcr_username | string | length) > 0
+    - (ghcr_token | string | length) > 0
+  no_log: true
+  changed_when: false
+
+- name: Reload mailox user systemd units when Quadlet unit changed
+  ansible.builtin.command: >
+    runuser -u mailox -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user daemon-reload
+  when: quadlet_unit.changed
+
+- name: Pull, restart, verify, and rollback on failure via deploy-web.sh
+  ansible.builtin.command: >
+    runuser -u mailox -- env
+    HOME=/home/mailox
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    SKIP_PUBLIC={{ skip_public | default('0', true) | quote }}
+    /home/mailox/bin/deploy-web.sh
+    {{ target_image | default('ghcr.io/siddhantdeshwal1/mailox-web:production', true) | quote }}
+  when: mailox_web_deploy | default(false) | bool

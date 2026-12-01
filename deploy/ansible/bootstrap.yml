@@ -1,0 +1,13 @@
+---
+- name: Bootstrap Mailox VPS host
+  hosts: vps
+  become: true
+  vars:
+    mailox_web_deploy: false
+    ghcr_username: "{{ lookup('env', 'GHCR_USERNAME') | default('', true) }}"
+    ghcr_token: "{{ lookup('env', 'GHCR_TOKEN') | default('', true) }}"
+  roles:
+    - common
+    - podman
+    - caddy
+    - mailox-web

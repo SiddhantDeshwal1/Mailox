@@ -1,0 +1,83 @@
+---
+- name: Install base packages
+  ansible.builtin.dnf:
+    name:
+      - curl
+      - jq
+      - policycoreutils-python-utils
+    state: present
+
+- name: Ensure mailox service user exists
+  ansible.builtin.user:
+    name: mailox
+    home: /home/mailox
+    shell: /bin/bash
+    create_home: true
+    state: present
+
+- name: Check if mailox has an entry in /etc/subuid
+  ansible.builtin.command: grep -Eq '^mailox:' /etc/subuid
+  register: mailox_subuid
+  failed_when: false
+  changed_when: false
+
+- name: Add non-overlapping subuid range for mailox
+  ansible.builtin.shell: |
+    set -euo pipefail
+    start="$(awk -F: 'BEGIN{m=100000} /^[a-zA-Z0-9_.-]+:[0-9]+:[0-9]+$/ {e=$2+$3; if(e>m) m=e} END{print m}' /etc/subuid)"
+    usermod --add-subuids "${start}-$((start + 65535))" mailox
+  args:
+    executable: /bin/bash
+  when: mailox_subuid.rc != 0
+
+- name: Check if mailox has an entry in /etc/subgid
+  ansible.builtin.command: grep -Eq '^mailox:' /etc/subgid
+  register: mailox_subgid
+  failed_when: false
+  changed_when: false
+
+- name: Add non-overlapping subgid range for mailox
+  ansible.builtin.shell: |
+    set -euo pipefail
+    start="$(awk -F: 'BEGIN{m=100000} /^[a-zA-Z0-9_.-]+:[0-9]+:[0-9]+$/ {e=$2+$3; if(e>m) m=e} END{print m}' /etc/subgid)"
+    usermod --add-subgids "${start}-$((start + 65535))" mailox
+  args:
+    executable: /bin/bash
+  when: mailox_subgid.rc != 0
+
+- name: Check systemd lingering for mailox
+  ansible.builtin.stat:
+    path: /var/lib/systemd/linger/mailox
+  register: mailox_linger
+
+- name: Enable systemd lingering for mailox
+  ansible.builtin.command: loginctl enable-linger mailox
+  when: not mailox_linger.stat.exists
+
+- name: Check whether firewalld is active
+  ansible.builtin.command: systemctl is-active firewalld
+  register: firewalld_active
+  failed_when: false
+  changed_when: false
+
+- name: Check firewalld HTTP and HTTPS services
+  ansible.builtin.command: "firewall-cmd --query-service={{ item }}"
+  loop:
+    - http
+    - https
+  register: firewall_service_checks
+  failed_when: false
+  changed_when: false
+  when: firewalld_active.rc == 0
+
+- name: Ensure HTTP and HTTPS services are enabled in firewalld
+  ansible.builtin.command: "firewall-cmd --permanent --add-service={{ item.item }}"
+  loop: "{{ firewall_service_checks.results | default([]) }}"
+  register: firewall_service_updates
+  when:
+    - firewalld_active.rc == 0
+    - item.rc | default(0) != 0
+
+- name: Reload firewalld if services were updated
+  ansible.builtin.command: firewall-cmd --reload
+  when: firewall_service_updates is changed

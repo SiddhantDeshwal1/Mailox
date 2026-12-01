@@ -1,0 +1,73 @@
+---
+- name: Install Caddy
+  ansible.builtin.dnf:
+    name: caddy
+    state: present
+
+- name: Ensure /etc/caddy/conf.d directory exists
+  ansible.builtin.file:
+    path: /etc/caddy/conf.d
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: Check SELinux httpd_can_network_connect boolean
+  ansible.builtin.command: getsebool httpd_can_network_connect
+  register: sebool_httpd_connect
+  failed_when: false
+  changed_when: false
+
+- name: Enable SELinux httpd_can_network_connect boolean
+  ansible.builtin.command: setsebool -P httpd_can_network_connect on
+  when:
+    - sebool_httpd_connect.rc == 0
+    - "'--> on' not in sebool_httpd_connect.stdout"
+
+- name: Check if /etc/caddy/Caddyfile already imports /etc/caddy/conf.d/*.caddy
+  ansible.builtin.command: grep -Eq '^[[:space:]]*import[[:space:]]+/etc/caddy/conf\.d/\*\.caddy([[:space:]]|$)' /etc/caddy/Caddyfile
+  register: caddy_import_present
+  failed_when: false
+  changed_when: false
+
+- name: Ensure /etc/caddy/Caddyfile imports /etc/caddy/conf.d/*.caddy
+  ansible.builtin.blockinfile:
+    path: /etc/caddy/Caddyfile
+    create: true
+    owner: root
+    group: root
+    mode: '0644'
+    marker: "# {mark} MAILOX MANAGED CONF.D IMPORT"
+    block: |
+      import /etc/caddy/conf.d/*.caddy
+  when: caddy_import_present.rc != 0
+  register: caddyfile_import
+
+- name: Deploy Mailox Caddy virtual host configuration
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../caddy/mailox.caddy"
+    dest: /etc/caddy/conf.d/mailox.caddy
+    owner: root
+    group: root
+    mode: '0644'
+  register: mailox_caddy_copy
+
+- name: Validate Caddy configuration before applying changes
+  ansible.builtin.command: caddy validate --config /etc/caddy/Caddyfile
+  when: (caddyfile_import.changed | default(false)) or mailox_caddy_copy.changed
+  changed_when: false
+
+- name: Ensure caddy service is enabled and started
+  ansible.builtin.systemd:
+    name: caddy
+    enabled: true
+    state: started
+  register: caddy_service
+
+- name: Reload caddy when configuration changed
+  ansible.builtin.systemd:
+    name: caddy
+    state: reloaded
+  when:
+    - (caddyfile_import.changed | default(false)) or mailox_caddy_copy.changed
+    - not caddy_service.changed

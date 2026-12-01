@@ -1,0 +1,89 @@
+name: mailox-web-ci
+
+on:
+  pull_request:
+    paths:
+      - services/mailox-web/**
+      - .github/workflows/mailox-web-ci.yml
+      - .github/workflows/mailox-web-release.yml
+      - deploy/**
+  push:
+    branches:
+      - main
+    paths:
+      - services/mailox-web/**
+      - .github/workflows/mailox-web-ci.yml
+      - .github/workflows/mailox-web-release.yml
+      - deploy/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/mailox-web
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: services/mailox-web/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check formatting
+        run: pnpm format:check
+
+      - name: Run linter
+        run: pnpm lint
+
+      - name: Run typecheck
+        run: pnpm typecheck
+
+      - name: Run unit tests
+        run: pnpm test:unit
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Run end-to-end tests
+        run: pnpm test:e2e
+
+      - name: Build production bundle
+        run: pnpm build
+
+  docker-build:
+    needs: quality
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build container image for linux/arm64
+        uses: docker/build-push-action@v6
+        with:
+          context: services/mailox-web
+          file: services/mailox-web/Dockerfile
+          platforms: linux/arm64
+          push: false
+          tags: ghcr.io/siddhantdeshwal1/mailox-web:ci-${{ github.sha }}
