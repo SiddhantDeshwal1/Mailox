@@ -720,7 +720,7 @@ def start_signup_otp(
                 ),
             )
 
-        _enqueue_outbox_email(
+        outbox_id = _enqueue_outbox_email(
             conn,
             idempotency_key=f"signup-otp:{otp_id}:0",
             kind="signup_otp",
@@ -731,7 +731,7 @@ def start_signup_otp(
             text_body=otp_text,
             max_attempts=outbox_max_attempts,
         )
-        return {"sent": True, "existing_user": False, "otp_id": otp_id}
+        return {"sent": True, "existing_user": False, "otp_id": otp_id, "outbox_id": outbox_id}
 
 
 def resend_signup_otp(
@@ -821,7 +821,7 @@ def resend_signup_otp(
                 (new_otp_hash, new_resend_count, ttl_minutes, cooldown_seconds, ip_address, otp_id),
             )
 
-        _enqueue_outbox_email(
+        outbox_id = _enqueue_outbox_email(
             conn,
             idempotency_key=f"signup-otp:{otp_id}:{new_resend_count}",
             kind="signup_otp",
@@ -832,7 +832,12 @@ def resend_signup_otp(
             text_body=otp_text,
             max_attempts=outbox_max_attempts,
         )
-        return {"sent": True, "otp_id": otp_id, "resend_count": new_resend_count}
+        return {
+            "sent": True,
+            "otp_id": otp_id,
+            "resend_count": new_resend_count,
+            "outbox_id": outbox_id,
+        }
 
 
 def verify_signup_otp_and_create_account(
@@ -1328,6 +1333,47 @@ def unlink_oauth_identity(conn: Any, *, user_id: str, provider: str) -> None:
             "DELETE FROM oauth_identities WHERE user_id = %s AND provider = %s",
             (user_id, provider),
         )
+
+
+def claim_outbox_entry_by_id(
+    conn: Any,
+    *,
+    entry_id: str,
+    claim_owner: str,
+    lease_seconds: int = 60,
+) -> dict[str, Any] | None:
+    """Atomically claim a single pending outbox row by ID for immediate delivery."""
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            UPDATE email_outbox AS eo
+            SET status = 'sending',
+                claim_owner = %s,
+                claimed_at = NOW(),
+                lease_expires_at = NOW() + make_interval(secs => %s),
+                updated_at = NOW()
+            WHERE eo.id = %s
+              AND eo.status = 'pending'
+              AND eo.attempt_count < eo.max_attempts
+            RETURNING
+                eo.id::text,
+                eo.event_key AS idempotency_key,
+                eo.template AS kind,
+                eo.from_email,
+                eo.to_email,
+                eo.subject,
+                eo.html_body,
+                eo.text_body,
+                eo.status,
+                eo.attempt_count AS attempts,
+                eo.max_attempts,
+                eo.resend_message_id AS provider_message_id,
+                eo.last_error
+            """,
+            (claim_owner, lease_seconds, entry_id),
+        )
+        row = cur.fetchone()
+    return dict(row) if row else None
 
 
 def claim_outbox_batch(

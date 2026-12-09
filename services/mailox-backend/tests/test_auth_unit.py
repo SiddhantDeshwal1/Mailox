@@ -499,6 +499,94 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
                 http_client=client,
             )
 
+    def test_build_signup_otp_email_editorial_design(self) -> None:
+        from app.auth.email import build_signup_otp_email
+
+        subject, html_body, text_body = build_signup_otp_email(
+            "alice+test@mailox.me",
+            "482913",
+            10,
+        )
+        self.assertEqual(subject, "Your Mailox verification code")
+        for token in ("#f7f4ee", "#fdfbf7", "#e5dfd4", "#1f1b16", "#5e554a", "#0f766e"):
+            self.assertIn(token, html_body)
+        self.assertIn("482913", html_body)
+        self.assertIn("alice+test@mailox.me", html_body)
+        self.assertIn("10 minutes", html_body)
+        self.assertIn("482913", text_body)
+        self.assertIn("alice+test@mailox.me", text_body)
+        self.assertIn("10 minutes", text_body)
+
+        _, escaped_html, _ = build_signup_otp_email("<script>@mailox.me", "123456", 5)
+        self.assertNotIn("<script>", escaped_html)
+        self.assertIn("&lt;script&gt;@mailox.me", escaped_html)
+
+    def test_build_welcome_body_html_and_plain_text_bullets(self) -> None:
+        from app.auth.email import build_welcome_body
+
+        html_body, text_body = build_welcome_body(
+            "alice@mailox.me",
+            "Alice <Owner>",
+            "https://mailox.me/",
+        )
+        self.assertIn("Welcome to Mailox, Alice &lt;Owner&gt;", html_body)
+        self.assertIn("Personal workspace", html_body)
+        self.assertIn("<ul", html_body)
+        self.assertEqual(html_body.count("<li"), 3)
+        self.assertIn("Zero-rule inbox triage", html_body)
+        self.assertIn("Subcategories &amp; confidence scores", html_body)
+        self.assertIn("Simple, secure access", html_body)
+        self.assertIn("Open Mailox Inbox", html_body)
+        self.assertIn('href="https://mailox.me/inbox"', html_body)
+        for token in ("#f7f4ee", "#fdfbf7", "#0f766e"):
+            self.assertIn(token, html_body)
+
+        self.assertIn("Welcome to Mailox, Alice <Owner>!", text_body)
+        self.assertIn("Personal workspace", text_body)
+        self.assertIn("- Zero-rule inbox triage:", text_body)
+        self.assertIn("- Subcategories & confidence scores:", text_body)
+        self.assertIn("- Simple, secure access:", text_body)
+        self.assertIn("Open Mailox Inbox: https://mailox.me/inbox", text_body)
+
+    def test_claim_outbox_entry_by_id(self) -> None:
+        from app.auth.repository import claim_outbox_entry_by_id
+
+        expected_row = {
+            "id": "ob-123",
+            "idempotency_key": "signup-otp:otp-1:0",
+            "kind": "signup_otp",
+            "from_email": DEFAULT_RESEND_FROM_EMAIL,
+            "to_email": "alice@mailox.me",
+            "subject": "Your Mailox verification code",
+            "html_body": "<p>123456</p>",
+            "text_body": "123456",
+            "status": "sending",
+            "attempts": 0,
+            "max_attempts": 5,
+            "provider_message_id": None,
+            "last_error": None,
+        }
+        conn = FakeConnection(responses=[[expected_row], []])
+
+        claimed = claim_outbox_entry_by_id(
+            conn,
+            entry_id="ob-123",
+            claim_owner="api:test",
+            lease_seconds=45,
+        )
+        self.assertEqual(claimed, expected_row)
+        sql, params = conn.cursor_obj.queries[0]
+        self.assertIn("UPDATE email_outbox", sql)
+        self.assertIn("eo.status = 'pending'", sql)
+        self.assertEqual(params, ("api:test", 45, "ob-123"))
+
+        not_claimed = claim_outbox_entry_by_id(
+            conn,
+            entry_id="ob-123",
+            claim_owner="api:test",
+        )
+        self.assertIsNone(not_claimed)
+
 
 if __name__ == "__main__":
     unittest.main()

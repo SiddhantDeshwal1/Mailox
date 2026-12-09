@@ -141,20 +141,37 @@ def build_signup_otp_email(email: str, otp: str, ttl_minutes: int) -> tuple[str,
     safe_otp = html.escape(otp)
     subject = "Your Mailox verification code"
     html_body = (
-        "<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; "
-        'max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">'
-        '<h2 style="margin: 0 0 12px;">Verify your email for Mailox</h2>'
-        f'<p style="margin: 0 0 16px;">Confirm <strong>{safe_email}</strong>:</p>'
-        f'<p style="font-size: 28px; font-weight: 700; letter-spacing: 6px; margin: 16px 0;">'
-        f"{safe_otp}</p>"
-        '<p style="margin: 16px 0 0; color: #4b5563; font-size: 14px;">'
-        f"This code expires in {ttl_minutes} minutes. Ignore this if you didn't request it.</p>"
+        '<div style="margin: 0; padding: 32px 16px; background-color: #f7f4ee; '
+        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; "
+        'color: #1f1b16;">'
+        '<div style="max-width: 540px; margin: 0 auto; background-color: #fdfbf7; '
+        "border: 1px solid #e5dfd4; border-radius: 12px; padding: 32px 28px; "
+        'box-shadow: 0 1px 2px rgba(31, 27, 22, 0.06);">'
+        '<p style="margin: 0 0 18px; font-size: 13px; font-weight: 700; '
+        'letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e;">Mailox</p>'
+        '<h1 style="margin: 0 0 12px; font-size: 22px; line-height: 1.3; font-weight: 700; '
+        'color: #1f1b16;">Verify your email for Mailox</h1>'
+        '<p style="margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: #5e554a;">'
+        f'Enter this 6-digit verification code to confirm <strong style="color: #1f1b16;">'
+        f"{safe_email}</strong> and finish setting up your Personal workspace.</p>"
+        '<div style="margin: 0 0 24px;">'
+        '<span style="display: inline-block; padding: 14px 22px; background-color: #0f766e; '
+        "color: #fdfbf7; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, "
+        "Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 30px; "
+        f'font-weight: 700; letter-spacing: 8px; line-height: 1;">{safe_otp}</span>'
+        "</div>"
+        '<hr style="border: 0; border-top: 1px solid rgba(31, 27, 22, 0.12); margin: 0 0 16px;" />'
+        '<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #5e554a;">'
+        f"This code expires in {ttl_minutes} minutes. If you didn't request this, "
+        "you can safely ignore this email.</p>"
+        "</div>"
         "</div>"
     )
     text_body = (
-        "Verify your email for Mailox\n\n"
+        "Mailox - Verify your email\n\n"
         f"Your verification code for {email} is: {otp}\n\n"
-        f"This code expires in {ttl_minutes} minutes. Ignore this message if unexpected.\n"
+        f"This code expires in {ttl_minutes} minutes. "
+        "If you didn't request this, you can safely ignore this message.\n"
     )
     return subject, html_body, text_body
 
@@ -176,19 +193,59 @@ def build_welcome_body(
     inbox_url = f"{public_web_url.rstrip('/')}/inbox"
     safe_url = html.escape(inbox_url)
     html_body = (
-        "<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; "
-        'max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">'
-        f'<h2 style="margin: 0 0 12px;">Welcome to Mailox, {safe_name}</h2>'
-        '<p style="margin: 0 0 16px;">Your Personal workspace is ready.</p>'
-        f'<p style="margin: 0 0 16px;"><a href="{safe_url}" '
-        'style="display: inline-block; padding: 10px 18px; background: #111827; color: #ffffff; '
-        'text-decoration: none; border-radius: 6px;">Open Mailox</a></p>'
+        '<div style="margin: 0; padding: 32px 16px; background-color: #f7f4ee; '
+        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; "
+        'color: #1f1b16;">'
+        '<div style="max-width: 560px; margin: 0 auto; background-color: #fdfbf7; '
+        "border: 1px solid #e5dfd4; border-radius: 12px; padding: 32px 28px; "
+        'box-shadow: 0 1px 2px rgba(31, 27, 22, 0.06);">'
+        '<p style="margin: 0 0 18px; font-size: 13px; font-weight: 700; '
+        'letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e;">Mailox</p>'
+        f'<h1 style="margin: 0 0 12px; font-size: 24px; line-height: 1.3; font-weight: 700; '
+        f'color: #1f1b16;">Welcome to Mailox, {safe_name}</h1>'
+        '<p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #5e554a;">'
+        "Your Personal workspace is active and ready. Here is what Mailox brings to your inbox:"
+        "</p>"
+        '<ul style="margin: 0 0 24px; padding-left: 20px; color: #5e554a; '
+        'font-size: 14px; line-height: 1.6;">'
+        '<li style="margin: 0 0 12px;">'
+        '<strong style="color: #1f1b16;">Zero-rule inbox triage:</strong> '
+        "Incoming messages are sorted automatically across Work, Finance, Purchases, Travel, "
+        "Education, Security, and Personal while keeping spam and phishing out of your way."
+        "</li>"
+        '<li style="margin: 0 0 12px;">'
+        '<strong style="color: #1f1b16;">Subcategories &amp; confidence scores:</strong> '
+        "Every message includes a granular subcategory and calibrated confidence badge so "
+        "high-priority conversations stand out at a glance."
+        "</li>"
+        '<li style="margin: 0;">'
+        '<strong style="color: #1f1b16;">Simple, secure access:</strong> '
+        "Sign in anytime with your password or Google on mailox.me, and manage connected "
+        "sign-in methods inside workspace settings."
+        "</li>"
+        "</ul>"
+        '<p style="margin: 0 0 22px;">'
+        f'<a href="{safe_url}" '
+        'style="display: inline-block; padding: 12px 22px; background-color: #0f766e; '
+        "color: #fdfbf7; font-size: 15px; font-weight: 600; text-decoration: none; "
+        'border-radius: 8px;">Open Mailox Inbox</a></p>'
+        '<hr style="border: 0; border-top: 1px solid rgba(31, 27, 22, 0.12); margin: 0 0 14px;" />'
+        '<p style="margin: 0; font-size: 12px; line-height: 1.5; color: #5e554a;">'
+        "Sent from Mailox Personal workspace onboarding.</p>"
+        "</div>"
         "</div>"
     )
     text_body = (
         f"Welcome to Mailox, {clean_name}!\n\n"
-        "Your Personal workspace is ready.\n"
-        f"Open Mailox: {inbox_url}\n"
+        "Your Personal workspace is active and ready. Here is what Mailox brings to your inbox:\n\n"
+        "- Zero-rule inbox triage: Incoming messages are sorted automatically across Work, "
+        "Finance, Purchases, Travel, Education, Security, and Personal while keeping spam "
+        "and phishing out of your way.\n"
+        "- Subcategories & confidence scores: Every message includes a granular subcategory "
+        "and calibrated confidence badge so high-priority conversations stand out at a glance.\n"
+        "- Simple, secure access: Sign in anytime with your password or Google on mailox.me, "
+        "and manage connected sign-in methods inside workspace settings.\n\n"
+        f"Open Mailox Inbox: {inbox_url}\n"
     )
     return html_body, text_body
 

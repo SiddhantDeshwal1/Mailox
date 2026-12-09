@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import uuid
@@ -15,7 +16,7 @@ from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
 
 from app.auth import email as email_service
 from app.auth import oauth, repository
-from app.config import Settings, get_settings
+from app.config import Settings, get_settings, is_placeholder_secret
 from app.db import get_db_conn
 from app.security import (
     InvalidAccessTokenError,
@@ -393,6 +394,56 @@ def _oauth_error_redirect(
     return resp
 
 
+def _try_deliver_outbox_immediately(
+    conn: Any,
+    settings: Settings,
+    outbox_id: str | None,
+) -> str | None:
+    """Best-effort immediate outbox delivery; falls back durably to the outbox worker."""
+    if (
+        not outbox_id
+        or not settings.resend_enabled
+        or is_placeholder_secret(settings.resend_api_key)
+    ):
+        return None
+
+    claim_owner = f"api:{uuid.uuid4().hex[:12]}"
+    resend_client: email_service.ResendClient | None = None
+    try:
+        entry = repository.claim_outbox_entry_by_id(
+            conn,
+            entry_id=outbox_id,
+            claim_owner=claim_owner,
+            lease_seconds=settings.outbox_lease_seconds,
+        )
+        if entry is None:
+            return None
+
+        resend_client = email_service.ResendClient(
+            api_key=settings.resend_api_key,
+            base_url=settings.resend_base_url,
+            timeout_seconds=5.0,
+        )
+        return email_service.deliver_outbox_entry(
+            conn,
+            entry,
+            resend_client,
+            settings,
+            claim_owner=claim_owner,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Immediate outbox delivery failed for %s; worker will retry: %s",
+            outbox_id,
+            exc,
+        )
+        return None
+    finally:
+        if resend_client is not None:
+            with contextlib.suppress(Exception):
+                resend_client.close()
+
+
 @router.get("/capabilities")
 def get_capabilities(
     response: Response,
@@ -701,7 +752,7 @@ def signup_start(
     )
 
     try:
-        repository.start_signup_otp(
+        result = repository.start_signup_otp(
             conn,
             email=payload.email,
             otp_hash=otp_hash,
@@ -728,6 +779,7 @@ def signup_start(
             headers=headers,
         ) from exc
 
+    _try_deliver_outbox_immediately(conn, settings, result.get("outbox_id"))
     return {
         "status": "verification_sent",
         "resend_cooldown_seconds": settings.otp_resend_cooldown_seconds,
@@ -758,7 +810,7 @@ def signup_resend(
     )
 
     try:
-        repository.resend_signup_otp(
+        result = repository.resend_signup_otp(
             conn,
             email=payload.email,
             new_otp_hash=otp_hash,
@@ -782,6 +834,7 @@ def signup_resend(
             headers=headers,
         ) from exc
 
+    _try_deliver_outbox_immediately(conn, settings, result.get("outbox_id"))
     return {
         "status": "verification_sent",
         "resend_cooldown_seconds": settings.otp_resend_cooldown_seconds,
@@ -824,7 +877,9 @@ def signup_verify(
     except repository.EmailAlreadyRegisteredError as exc:
         raise _error_response(status.HTTP_409_CONFLICT, exc.code, exc.message) from exc
 
-    return _issue_session_tokens(conn, response, request, created_ctx, settings)
+    session_payload = _issue_session_tokens(conn, response, request, created_ctx, settings)
+    _try_deliver_outbox_immediately(conn, settings, created_ctx.get("welcome_outbox_id"))
+    return session_payload
 
 
 def _start_oauth_flow(
@@ -989,6 +1044,7 @@ def oauth_callback(
         provider=normalized_provider,
         ttl_seconds=settings.exchange_code_ttl_seconds,
     )
+    _try_deliver_outbox_immediately(conn, settings, user_ctx.get("welcome_outbox_id"))
 
     callback_params = {
         "code": raw_exchange_code,

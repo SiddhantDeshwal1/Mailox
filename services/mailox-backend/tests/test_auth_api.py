@@ -332,6 +332,161 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(del_resp.status_code, 409)
         self.assertEqual(del_resp.json()["detail"]["code"], "LAST_SIGN_IN_METHOD")
 
+    def test_immediate_outbox_delivery_for_otp_and_welcome_with_safe_fallback(self) -> None:
+        from app.auth import email as email_service
+        from app.auth import oauth, repository
+        from app.auth.router import _try_deliver_outbox_immediately
+        from app.config import load_settings
+        from app.security import hash_token
+
+        claimed_otp_entry = {
+            "id": "ob-otp-1",
+            "idempotency_key": "signup-otp:otp-1:0",
+            "kind": "signup_otp",
+            "from_email": self.settings.resend_from_email,
+            "to_email": "new@mailox.me",
+            "subject": "Your Mailox verification code",
+            "html_body": "<p>123456</p>",
+            "text_body": "123456",
+            "status": "sending",
+            "attempts": 0,
+            "max_attempts": 5,
+            "provider_message_id": None,
+            "last_error": None,
+        }
+
+        with (
+            patch.object(
+                repository,
+                "start_signup_otp",
+                return_value={"sent": True, "existing_user": False, "outbox_id": "ob-otp-1"},
+            ),
+            patch.object(
+                repository,
+                "claim_outbox_entry_by_id",
+                return_value=claimed_otp_entry,
+            ) as claim_mock,
+            patch.object(
+                email_service, "deliver_outbox_entry", return_value="sent"
+            ) as deliver_mock,
+        ):
+            start_resp = self.client.post(
+                "/api/v1/auth/signup/start",
+                json={
+                    "email": "new@mailox.me",
+                    "password": "strong-password-1",
+                    "name": "New User",
+                },
+            )
+        self.assertEqual(start_resp.status_code, 202)
+        claim_mock.assert_called_once()
+        deliver_mock.assert_called_once()
+
+        with (
+            patch.object(
+                repository,
+                "resend_signup_otp",
+                return_value={"sent": True, "otp_id": "otp-1", "outbox_id": "ob-otp-2"},
+            ),
+            patch.object(
+                repository,
+                "claim_outbox_entry_by_id",
+                return_value={**claimed_otp_entry, "id": "ob-otp-2"},
+            ) as resend_claim_mock,
+            patch.object(
+                email_service, "deliver_outbox_entry", return_value="sent"
+            ) as resend_deliver_mock,
+        ):
+            resend_resp = self.client.post(
+                "/api/v1/auth/signup/resend",
+                json={"email": "new@mailox.me"},
+            )
+        self.assertEqual(resend_resp.status_code, 202)
+        resend_claim_mock.assert_called_once()
+        resend_deliver_mock.assert_called_once()
+
+        # Welcome email immediate failure on signup/verify must not break account creation
+        with (
+            patch.object(
+                repository,
+                "verify_signup_otp_and_create_account",
+                return_value={**self.user_ctx, "welcome_outbox_id": "ob-welcome-1"},
+            ),
+            patch.object(repository, "create_refresh_token", return_value={"id": "rt-verify"}),
+            patch.object(
+                repository,
+                "claim_outbox_entry_by_id",
+                side_effect=RuntimeError("transient db error"),
+            ),
+        ):
+            verify_resp = self.client.post(
+                "/api/v1/auth/signup/verify",
+                json={"email": "new@mailox.me", "otp": "123456"},
+            )
+        self.assertEqual(verify_resp.status_code, 201)
+        self.assertIn("access_token", verify_resp.json())
+
+        # Welcome email immediate failure on first-time OAuth signup must not break redirect
+        state_row = {
+            "id": "st-oauth-welcome",
+            "provider": "google",
+            "intent": "authenticate",
+            "user_id": None,
+            "code_verifier": "verifier-123",
+            "nonce": "nonce-123",
+            "browser_binding_hash": hash_token("browser-cookie-val"),
+            "redirect_to": None,
+        }
+        profile = oauth.OAuthUserProfile(
+            provider="google",
+            provider_user_id="google-sub-new",
+            email="new-oauth@mailox.me",
+            email_verified=True,
+            display_name="New OAuth User",
+        )
+        with (
+            patch.object(repository, "consume_oauth_state", return_value=state_row),
+            patch.object(oauth, "exchange_code_for_profile", return_value=profile),
+            patch.object(repository, "get_oauth_identity", return_value=None),
+            patch.object(repository, "get_user_by_email", return_value=None),
+            patch.object(
+                repository,
+                "create_user_with_oauth_identity",
+                return_value={**self.user_ctx, "welcome_outbox_id": "ob-oauth-1"},
+            ),
+            patch.object(repository, "create_exchange_code", return_value="ex-code-1"),
+            patch.object(
+                repository,
+                "claim_outbox_entry_by_id",
+                return_value={**claimed_otp_entry, "id": "ob-oauth-1", "kind": "welcome"},
+            ),
+            patch.object(
+                email_service,
+                "deliver_outbox_entry",
+                side_effect=RuntimeError("resend timeout"),
+            ),
+        ):
+            oauth_resp = self.client.get(
+                "/api/v1/auth/oauth/google/callback?code=auth-code&state=raw-state",
+                cookies={"mailox_oauth_state": "browser-cookie-val"},
+                follow_redirects=False,
+            )
+        self.assertEqual(oauth_resp.status_code, 302)
+        self.assertIn("/auth/callback?", oauth_resp.headers["location"])
+
+        # Direct guard checks for _try_deliver_outbox_immediately
+        self.assertIsNone(_try_deliver_outbox_immediately(self.fake_conn, self.settings, None))
+        disabled_settings = load_settings({"RESEND_ENABLED": "false"})
+        self.assertIsNone(
+            _try_deliver_outbox_immediately(self.fake_conn, disabled_settings, "ob-1")
+        )
+        placeholder_settings = load_settings(
+            {"RESEND_ENABLED": "true", "RESEND_API_KEY": "placeholder"}
+        )
+        self.assertIsNone(
+            _try_deliver_outbox_immediately(self.fake_conn, placeholder_settings, "ob-1")
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
