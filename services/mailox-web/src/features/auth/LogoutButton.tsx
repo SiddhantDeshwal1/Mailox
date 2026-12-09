@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, LogOut } from "lucide-react";
+import { logoutSession } from "@/lib/apiClient";
 
 export interface LogoutButtonProps {
   className?: string;
@@ -23,18 +24,8 @@ export function LogoutButton({
 
     setIsSigningOut(true);
     try {
-      const response = await fetch("/api/auth/logout", {
-        method: "POST",
-      });
-
-      if (response && !response.ok) {
-        return;
-      }
-
+      await logoutSession();
       router.replace("/login");
-      router.refresh();
-    } catch {
-      // Leave user on page so they can retry if the network request fails.
     } finally {
       setIsSigningOut(false);
     }

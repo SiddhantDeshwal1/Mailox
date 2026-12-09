@@ -37,14 +37,5 @@ export default defineConfig({
         url: "http://127.0.0.1:3105/api/health",
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
-        env: {
-          DEMO_LOGIN_EMAIL: process.env.DEMO_LOGIN_EMAIL || "demo@mailox.me",
-          DEMO_LOGIN_PASSWORD:
-            process.env.DEMO_LOGIN_PASSWORD || "MailoxDemo!2026",
-          AUTH_SESSION_SECRET:
-            process.env.AUTH_SESSION_SECRET ||
-            "playwright-test-session-secret-key-32bytes",
-          AUTH_COOKIE_SECURE: "false",
-        },
       },
 });

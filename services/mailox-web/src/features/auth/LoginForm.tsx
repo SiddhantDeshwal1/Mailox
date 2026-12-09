@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertCircle,
@@ -9,7 +10,16 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  UserPlus,
 } from "lucide-react";
+import { SocialAuthButtons } from "@/features/auth/SocialAuthButtons";
+import {
+  ApiError,
+  DEFAULT_AUTH_CAPABILITIES,
+  fetchAuthCapabilities,
+  loginWithPassword,
+} from "@/lib/apiClient";
+import type { AuthCapabilities } from "@/lib/auth/types";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -32,16 +42,42 @@ function sanitizeNextPath(nextPath?: string): string {
 
 export interface LoginFormProps {
   nextPath?: string;
+  initialCapabilities?: AuthCapabilities;
+  onOAuthNavigate?: (url: string) => void;
 }
 
-export function LoginForm({ nextPath }: LoginFormProps) {
+export function LoginForm({
+  nextPath,
+  initialCapabilities,
+  onOAuthNavigate,
+}: LoginFormProps) {
   const router = useRouter();
+  const [capabilities, setCapabilities] = useState<AuthCapabilities>(
+    initialCapabilities ?? DEFAULT_AUTH_CAPABILITIES
+  );
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (initialCapabilities) {
+      return;
+    }
+
+    let cancelled = false;
+    void fetchAuthCapabilities().then((resolved) => {
+      if (!cancelled) {
+        setCapabilities(resolved);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCapabilities]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,229 +104,227 @@ export function LoginForm({ nextPath }: LoginFormProps) {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          email: trimmedEmail,
-          password,
-        }),
+      await loginWithPassword({
+        email: trimmedEmail,
+        password,
       });
-
-      let payload: { error?: unknown } | null = null;
-      try {
-        payload = (await response.json()) as { error?: unknown };
-      } catch {
-        payload = null;
-      }
-
-      if (!response.ok) {
-        const message =
-          payload &&
-          typeof payload.error === "string" &&
-          payload.error.trim().length > 0
-            ? payload.error
-            : "Invalid email or password.";
-        setServerError(message);
-        return;
-      }
 
       const target = sanitizeNextPath(nextPath);
       router.replace(target);
-      router.refresh();
-    } catch {
-      setServerError(
-        "Unable to reach the authentication service. Please try again."
-      );
+    } catch (error) {
+      if (error instanceof ApiError) {
+        if (error.status === 429) {
+          const retryHint = error.retryAfterSeconds
+            ? ` Retry in ${error.retryAfterSeconds}s.`
+            : "";
+          const baseMessage = error.message.trim();
+          setServerError(
+            baseMessage.toLowerCase().includes("retry") ||
+              baseMessage.toLowerCase().includes("wait")
+              ? baseMessage
+              : `${baseMessage}${retryHint}`
+          );
+        } else {
+          setServerError(error.message);
+        }
+      } else {
+        setServerError(
+          "Unable to reach the authentication service. Please try again."
+        );
+      }
     } finally {
       setIsSubmitting(false);
     }
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      noValidate
-      aria-busy={isSubmitting}
-      className="space-y-5"
-    >
-      {serverError ? (
-        <div
-          role="alert"
-          className="border-negative/25 bg-negative/5 text-negative flex items-start gap-3 rounded-lg border px-4 py-3 text-sm"
-        >
-          <AlertCircle
-            className="text-negative mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <span>{serverError}</span>
-        </div>
-      ) : null}
+    <div className="space-y-5">
+      <SocialAuthButtons
+        capabilities={capabilities}
+        disabled={isSubmitting}
+        mode="login"
+        onNavigate={onOAuthNavigate}
+      />
 
-      <div className="space-y-2">
-        <label
-          htmlFor="login-email"
-          className="text-ink block text-sm font-medium"
-        >
-          Email address
-        </label>
-        <div className="relative">
-          <Mail
-            className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              if (emailError) {
-                setEmailError(null);
-              }
-            }}
-            placeholder="alex@mailox.local"
-            aria-invalid={Boolean(emailError)}
-            aria-describedby={emailError ? "login-email-error" : undefined}
-            disabled={isSubmitting}
-            className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 disabled:text-ink-muted h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
-              emailError
-                ? "border-negative focus:border-negative focus:ring-negative/15"
-                : "border-hairline-strong focus:border-accent focus:ring-accent/15"
-            }`}
-          />
-        </div>
-        {emailError ? (
-          <p
-            id="login-email-error"
-            className="text-negative text-xs font-medium"
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        aria-busy={isSubmitting}
+        className="space-y-5"
+      >
+        {serverError ? (
+          <div
+            role="alert"
+            className="border-negative/25 bg-negative/5 text-negative flex items-start gap-3 rounded-lg border px-4 py-3 text-sm"
           >
-            {emailError}
-          </p>
+            <AlertCircle
+              className="text-negative mt-0.5 h-4 w-4 shrink-0"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <span>{serverError}</span>
+          </div>
         ) : null}
-      </div>
 
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="space-y-2">
           <label
-            htmlFor="login-password"
+            htmlFor="login-email"
             className="text-ink block text-sm font-medium"
           >
-            Password
+            Email address
           </label>
-          <button
-            type="button"
-            disabled
-            aria-disabled="true"
-            title="Password reset is currently unavailable"
-            className="text-ink-muted cursor-not-allowed text-xs font-medium"
-          >
-            Forgot password?
-          </button>
+          <div className="relative">
+            <Mail
+              className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (emailError) {
+                  setEmailError(null);
+                }
+              }}
+              placeholder="alex@mailox.me"
+              aria-invalid={Boolean(emailError)}
+              aria-describedby={emailError ? "login-email-error" : undefined}
+              disabled={isSubmitting}
+              className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 disabled:text-ink-muted h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
+                emailError
+                  ? "border-negative focus:border-negative focus:ring-negative/15"
+                  : "border-hairline-strong focus:border-accent focus:ring-accent/15"
+              }`}
+            />
+          </div>
+          {emailError ? (
+            <p
+              id="login-email-error"
+              className="text-negative text-xs font-medium"
+            >
+              {emailError}
+            </p>
+          ) : null}
         </div>
-        <div className="relative">
-          <Lock
-            className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              if (passwordError) {
-                setPasswordError(null);
+
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="login-password"
+              className="text-ink block text-sm font-medium"
+            >
+              Password
+            </label>
+          </div>
+          <div className="relative">
+            <Lock
+              className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                if (passwordError) {
+                  setPasswordError(null);
+                }
+              }}
+              placeholder="Enter your password"
+              aria-invalid={Boolean(passwordError)}
+              aria-describedby={
+                passwordError ? "login-password-error" : undefined
               }
-            }}
-            placeholder="Enter your password"
-            aria-invalid={Boolean(passwordError)}
-            aria-describedby={
-              passwordError ? "login-password-error" : undefined
-            }
-            disabled={isSubmitting}
-            className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 disabled:text-ink-muted h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
-              passwordError
-                ? "border-negative focus:border-negative focus:ring-negative/15"
-                : "border-hairline-strong focus:border-accent focus:ring-accent/15"
-            }`}
-          />
+              disabled={isSubmitting}
+              className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 disabled:text-ink-muted h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
+                passwordError
+                  ? "border-negative focus:border-negative focus:ring-negative/15"
+                  : "border-hairline-strong focus:border-accent focus:ring-accent/15"
+              }`}
+            />
+          </div>
+          {passwordError ? (
+            <p
+              id="login-password-error"
+              className="text-negative text-xs font-medium"
+            >
+              {passwordError}
+            </p>
+          ) : null}
         </div>
-        {passwordError ? (
-          <p
-            id="login-password-error"
-            className="text-negative text-xs font-medium"
+
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2
+                className="h-4 w-4 animate-spin"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+              <span>Signing in...</span>
+            </>
+          ) : (
+            <>
+              <span>Sign in</span>
+              <ArrowRight
+                className="h-4 w-4"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
+            </>
+          )}
+        </button>
+      </form>
+
+      {capabilities.email_signup_enabled ? (
+        <div className="border-hairline bg-paper flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs">
+          <span className="text-ink-secondary">New to Mailox?</span>
+          <Link
+            href="/signup"
+            className="text-accent hover:text-accent-hover focus-visible:ring-accent inline-flex items-center gap-1.5 rounded-md font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
           >
-            {passwordError}
-          </p>
-        ) : null}
-      </div>
-
-      <button
-        type="submit"
-        disabled={isSubmitting}
-        className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
-      >
-        {isSubmitting ? (
-          <>
-            <Loader2
-              className="h-4 w-4 animate-spin"
+            <UserPlus
+              className="h-3.5 w-3.5"
               strokeWidth={1.5}
               aria-hidden="true"
             />
-            <span>Signing in...</span>
-          </>
-        ) : (
-          <>
-            <span>Sign in</span>
-            <ArrowRight
-              className="h-4 w-4"
+            <span>Create an account</span>
+          </Link>
+        </div>
+      ) : (
+        <div className="border-hairline bg-paper rounded-lg border p-4">
+          <div className="flex items-start gap-3">
+            <ShieldCheck
+              className="text-ink-muted mt-0.5 h-4 w-4 shrink-0"
               strokeWidth={1.5}
               aria-hidden="true"
             />
-          </>
-        )}
-      </button>
-
-      <div className="border-hairline bg-paper rounded-lg border p-4">
-        <div className="flex items-start gap-3">
-          <ShieldCheck
-            className="text-ink-muted mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.5}
-            aria-hidden="true"
-          />
-          <div className="text-ink-secondary space-y-2 text-xs leading-relaxed">
-            <p className="text-ink font-medium">
-              New account registration and password reset are currently
-              unavailable
-            </p>
-            <p>
-              Sign in with a provisioned demo account to access your Mailox
-              inbox
-            </p>
-            <div>
-              <button
-                type="button"
-                disabled
-                aria-disabled="true"
-                className="border-hairline bg-card text-ink-muted cursor-not-allowed rounded-md border px-3 py-1 text-xs font-medium"
-              >
-                Create account
-              </button>
+            <div className="text-ink-secondary space-y-1 text-xs leading-relaxed">
+              <p className="text-ink font-medium">
+                New email registration is currently disabled
+              </p>
+              <p>
+                Sign in with an existing workspace account to access your Mailox
+                inbox.
+              </p>
             </div>
           </div>
         </div>
-      </div>
-    </form>
+      )}
+    </div>
   );
 }
 

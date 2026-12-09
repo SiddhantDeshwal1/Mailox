@@ -1,7 +1,5 @@
 import type { Metadata } from "next";
-import { redirect } from "next/navigation";
-import { InboxShell } from "@/features/inbox/InboxShell";
-import { getCurrentSession } from "@/lib/auth";
+import { InboxPageClient } from "@/features/inbox/InboxPageClient";
 import { MOCK_EMAILS } from "@/lib/mock-data/emails";
 
 export const metadata: Metadata = {
@@ -10,11 +8,6 @@ export const metadata: Metadata = {
     "AI-organized inbox with hierarchical email categories and preview workspace.",
 };
 
-export default async function InboxPage() {
-  const session = await getCurrentSession();
-  if (!session) {
-    redirect("/login?next=/inbox");
-  }
-
-  return <InboxShell user={session.user} emails={MOCK_EMAILS} />;
+export default function InboxPage() {
+  return <InboxPageClient emails={MOCK_EMAILS} />;
 }

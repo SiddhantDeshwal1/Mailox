@@ -1,157 +1,241 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
-  DemoAuthAdapter,
-  timingSafeEqualStrings,
-} from "@/lib/auth/demo-adapter";
-import {
-  SESSION_COOKIE_NAME,
-  createSessionToken,
-  verifySessionToken,
-} from "@/lib/auth/session";
-import type { AuthUser } from "@/lib/auth/types";
-import { AuthConfigError, getServerAuthConfig } from "@/lib/env/server";
+  ApiError,
+  DEFAULT_AUTH_CAPABILITIES,
+  apiFetch,
+  fetchAuthCapabilities,
+  loginWithPassword,
+  logoutSession,
+  refreshSession,
+} from "@/lib/apiClient";
+import { useAuthStore } from "@/stores/authStore";
 
-const TEST_SECRET = "test-session-secret-at-least-32-chars";
-const TEST_USER: AuthUser = {
-  id: "demo-user",
-  email: "demo@mailox.local",
-  name: "Mailox Demo",
-  role: "demo",
+const TEST_USER = {
+  id: "user-01",
+  email: "owner@mailox.me",
+  name: "Mailox Owner",
+  role: "owner",
 };
 
-describe("session tokens and demo auth adapter", () => {
+const TEST_WORKSPACE = {
+  id: "ws-01",
+  name: "Mailox Workspace",
+  org_id: "org-01",
+};
+
+describe("authStore and hybrid apiClient", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    useAuthStore.setState({
+      accessToken: null,
+      user: null,
+      workspace: null,
+      status: "unknown",
+    });
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
   afterEach(() => {
-    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
-  it("exposes a non-empty session cookie name", () => {
-    expect(SESSION_COOKIE_NAME).toBe("mailox_session");
+  it("keeps auth state purely in memory without touching Web Storage or JS cookies", () => {
+    const localSetSpy = vi.spyOn(Storage.prototype, "setItem");
+
+    useAuthStore.getState().setSession({
+      accessToken: "jwt-token-123",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
+    });
+
+    const state = useAuthStore.getState();
+    expect(state.status).toBe("authenticated");
+    expect(state.accessToken).toBe("jwt-token-123");
+    expect(state.user).toEqual(TEST_USER);
+    expect(state.workspace).toEqual(TEST_WORKSPACE);
+    expect(localSetSpy).not.toHaveBeenCalled();
+    expect(document.cookie).toBe("");
+
+    useAuthStore.getState().clearAuth();
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: null,
+      user: null,
+      workspace: null,
+      status: "unauthenticated",
+    });
+
+    localSetSpy.mockRestore();
   });
 
-  it("round-trips createSessionToken and verifySessionToken with user and timestamps", async () => {
-    const token = await createSessionToken(TEST_USER, TEST_SECRET, 3600);
-    const verified = await verifySessionToken(token, TEST_SECRET);
-
-    expect(verified).not.toBeNull();
-    expect(verified?.user).toEqual(TEST_USER);
-    expect(typeof verified?.issuedAt).toBe("number");
-    expect(typeof verified?.expiresAt).toBe("number");
-    expect(verified!.expiresAt - verified!.issuedAt).toBe(3600);
-  });
-
-  it("returns null for a tampered token", async () => {
-    const token = await createSessionToken(TEST_USER, TEST_SECRET, 3600);
-    const [payload, signature] = token.split(".");
-    const tamperedPayload = `${payload.slice(0, -1)}${payload.endsWith("A") ? "B" : "A"}`;
-    const tamperedToken = `${tamperedPayload}.${signature}`;
-
-    const verified = await verifySessionToken(tamperedToken, TEST_SECRET);
-    expect(verified).toBeNull();
-  });
-
-  it("returns null when verified with the wrong secret", async () => {
-    const token = await createSessionToken(TEST_USER, TEST_SECRET, 3600);
-    const verified = await verifySessionToken(
-      token,
-      "different-secret-that-does-not-match-32"
+  it("coalesces concurrent refreshSession() calls onto a single POST /api/v1/auth/refresh request", async () => {
+    let resolveRefresh!: (value: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveRefresh = resolve;
+        })
     );
 
-    expect(verified).toBeNull();
-  });
+    const p1 = refreshSession();
+    const p2 = refreshSession();
+    const p3 = refreshSession();
 
-  it("returns null for an expired token", async () => {
-    const token = await createSessionToken(TEST_USER, TEST_SECRET, -10);
-    const verified = await verifySessionToken(token, TEST_SECRET);
-
-    expect(verified).toBeNull();
-  });
-
-  it("compares strings reliably with timingSafeEqualStrings", async () => {
-    expect(await timingSafeEqualStrings("alpha-secret", "alpha-secret")).toBe(
-      true
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/refresh",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+      })
     );
-    expect(await timingSafeEqualStrings("alpha-secret", "beta-secret")).toBe(
-      false
+
+    resolveRefresh(
+      new Response(
+        JSON.stringify({
+          access_token: "fresh-jwt-1",
+          user: TEST_USER,
+          workspace: TEST_WORKSPACE,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
     );
-    expect(await timingSafeEqualStrings("short", "much-longer-string")).toBe(
-      false
+
+    const results = await Promise.all([p1, p2, p3]);
+    expect(results).toEqual([true, true, true]);
+    expect(useAuthStore.getState().accessToken).toBe("fresh-jwt-1");
+    expect(useAuthStore.getState().status).toBe("authenticated");
+  });
+
+  it("sets status to unauthenticated when refreshSession receives 401", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Invalid refresh cookie" }), {
+        status: 401,
+        headers: { "Content-Type": "application/json" },
+      })
     );
+
+    const ok = await refreshSession();
+    expect(ok).toBe(false);
+    expect(useAuthStore.getState().status).toBe("unauthenticated");
+    expect(useAuthStore.getState().accessToken).toBeNull();
   });
 
-  it("DemoAuthAdapter.login succeeds with valid credentials including case-insensitive email", async () => {
-    vi.stubEnv("AUTH_SESSION_SECRET", TEST_SECRET);
-    vi.stubEnv("DEMO_LOGIN_EMAIL", "demo@mailox.local");
-    vi.stubEnv("DEMO_LOGIN_PASSWORD", "correct-horse-battery");
-
-    const adapter = new DemoAuthAdapter();
-
-    const exactResult = await adapter.login({
-      email: "demo@mailox.local",
-      password: "correct-horse-battery",
-    });
-    expect(exactResult).toEqual({
-      ok: true,
-      user: {
-        id: "demo-user",
-        email: "demo@mailox.local",
-        name: "Mailox Demo",
-        role: "demo",
-      },
+  it("apiFetch attaches auth/workspace/org headers and retries once after 401 refresh", async () => {
+    useAuthStore.getState().setSession({
+      accessToken: "expired-jwt",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
     });
 
-    const caseInsensitiveResult = await adapter.login({
-      email: "  DEMO@Mailox.LOCAL  ",
-      password: "correct-horse-battery",
-    });
-    expect(caseInsensitiveResult.ok).toBe(true);
-    if (caseInsensitiveResult.ok) {
-      expect(caseInsensitiveResult.user.email).toBe("demo@mailox.local");
-    }
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ detail: "Expired token" }), {
+          status: 401,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "refreshed-jwt",
+            user: TEST_USER,
+            workspace: TEST_WORKSPACE,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ items: [] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+    const response = await apiFetch("/api/v1/messages");
+    expect(response.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const firstInit = fetchMock.mock.calls[0][1] as RequestInit;
+    const firstHeaders = new Headers(firstInit.headers);
+    expect(firstHeaders.get("Authorization")).toBe("Bearer expired-jwt");
+    expect(firstHeaders.get("X-Workspace-Id")).toBe("ws-01");
+    expect(firstHeaders.get("X-Org-Id")).toBe("org-01");
+
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/v1/auth/refresh");
+
+    const retryInit = fetchMock.mock.calls[2][1] as RequestInit;
+    const retryHeaders = new Headers(retryInit.headers);
+    expect(retryHeaders.get("Authorization")).toBe("Bearer refreshed-jwt");
+    expect(retryHeaders.get("X-Workspace-Id")).toBe("ws-01");
+    expect(retryHeaders.get("X-Org-Id")).toBe("org-01");
   });
 
-  it("DemoAuthAdapter.login returns INVALID_CREDENTIALS on wrong password or wrong email", async () => {
-    vi.stubEnv("AUTH_SESSION_SECRET", TEST_SECRET);
-    vi.stubEnv("DEMO_LOGIN_EMAIL", "demo@mailox.local");
-    vi.stubEnv("DEMO_LOGIN_PASSWORD", "correct-horse-battery");
+  it("fetchAuthCapabilities fails closed when capabilities endpoint errors", async () => {
+    fetchMock.mockRejectedValueOnce(new Error("Network error"));
+    const networkFailureResult = await fetchAuthCapabilities();
+    expect(networkFailureResult).toEqual(DEFAULT_AUTH_CAPABILITIES);
 
-    const adapter = new DemoAuthAdapter();
+    fetchMock.mockResolvedValueOnce(new Response("error", { status: 503 }));
+    const serverErrorResult = await fetchAuthCapabilities();
+    expect(serverErrorResult).toEqual(DEFAULT_AUTH_CAPABILITIES);
 
-    const wrongPassword = await adapter.login({
-      email: "demo@mailox.local",
-      password: "wrong-password",
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          email_signup_enabled: true,
+          google_oauth_enabled: true,
+          github_oauth_enabled: false,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const enabledResult = await fetchAuthCapabilities();
+    expect(enabledResult).toEqual({
+      email_signup_enabled: true,
+      google_oauth_enabled: true,
+      github_oauth_enabled: false,
     });
-    expect(wrongPassword.ok).toBe(false);
-    if (!wrongPassword.ok) {
-      expect(wrongPassword.code).toBe("INVALID_CREDENTIALS");
-    }
-
-    const wrongEmail = await adapter.login({
-      email: "other@mailox.local",
-      password: "correct-horse-battery",
-    });
-    expect(wrongEmail.ok).toBe(false);
-    if (!wrongEmail.ok) {
-      expect(wrongEmail.code).toBe("INVALID_CREDENTIALS");
-    }
   });
 
-  it("triggers CONFIG_ERROR when required env vars are missing", async () => {
-    vi.stubEnv("AUTH_SESSION_SECRET", "");
-    vi.stubEnv("DEMO_LOGIN_EMAIL", "");
-    vi.stubEnv("DEMO_LOGIN_PASSWORD", "");
+  it("loginWithPassword surfaces 429 lockout with Retry-After seconds", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Account temporarily locked." }), {
+        status: 429,
+        headers: {
+          "Content-Type": "application/json",
+          "Retry-After": "120",
+        },
+      })
+    );
 
-    expect(() => getServerAuthConfig()).toThrow(AuthConfigError);
+    await expect(
+      loginWithPassword({ email: "owner@mailox.me", password: "bad" })
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 429,
+      code: "RATE_LIMITED",
+      retryAfterSeconds: 120,
+      message: "Account temporarily locked.",
+    } satisfies Partial<ApiError>);
+  });
 
-    const adapter = new DemoAuthAdapter();
-    const result = await adapter.login({
-      email: "demo@mailox.local",
-      password: "any-password",
+  it("logoutSession clears authStore even if logout fetch rejects", async () => {
+    useAuthStore.getState().setSession({
+      accessToken: "active-jwt",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
     });
+    fetchMock.mockRejectedValueOnce(new Error("Offline"));
 
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.code).toBe("CONFIG_ERROR");
-    }
+    await expect(logoutSession()).rejects.toThrow("Offline");
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: null,
+      user: null,
+      workspace: null,
+      status: "unauthenticated",
+    });
   });
 });

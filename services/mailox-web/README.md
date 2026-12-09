@@ -2,6 +2,8 @@
 
 Next.js (App Router) web frontend for Mailox.
 
+`mailox-web` is **100% secret-free**: it stores zero passwords, JWT signing keys, database URLs, or OAuth client secrets at build time or runtime. All authentication and API requests use same-origin `/api/v1/*` endpoints.
+
 ## Prerequisites
 
 - **Node.js**: `>= 22.0.0`
@@ -22,7 +24,7 @@ Next.js (App Router) web frontend for Mailox.
    cp .env.example .env.local
    ```
 
-   Update `.env.local` with your local `AUTH_SESSION_SECRET`, `DEMO_LOGIN_EMAIL`, and `DEMO_LOGIN_PASSWORD` values. Keep `AUTH_COOKIE_SECURE=false` when accessing the app over plain HTTP (`http://localhost:3002`).
+   `BACKEND_INTERNAL_URL` defaults to `http://127.0.0.1:8200` so Next.js rewrites forward `/api/v1/*` and `/healthz` to `mailox-backend` during local development and Docker Compose runs.
 
 3. Start the development server (runs on port `3002`):
 
@@ -40,7 +42,7 @@ Run the project's test suites and static checks from `services/mailox-web`:
 # Unit tests (Vitest)
 pnpm test:unit
 
-# End-to-end tests (Playwright)
+# End-to-end tests (Playwright — intercepts /api/v1/auth/* for standalone frontend CI)
 pnpm test:e2e
 
 # Linting (ESLint)
@@ -60,71 +62,43 @@ Additional helper scripts:
 
 ## Environment Variables
 
-| Variable                   | Description                                                                                                   |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `AUTH_SESSION_SECRET`      | Secret used to sign and verify session cookies. Required in production; generate with `openssl rand -hex 32`. |
-| `DEMO_LOGIN_EMAIL`         | Demo account email accepted by the standalone demo auth adapter.                                              |
-| `DEMO_LOGIN_PASSWORD`      | Demo account password accepted by the standalone demo auth adapter.                                           |
-| `AUTH_COOKIE_SECURE`       | `"true"` to set the `Secure` flag on session cookies (HTTPS); `"false"` for local HTTP.                       |
-| `AUTH_SESSION_TTL_SECONDS` | Session expiration duration in seconds (e.g., `86400` for 24 hours).                                          |
+| Variable               | Description                                                                                                                   |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `BACKEND_INTERNAL_URL` | Optional internal backend origin (e.g. `http://127.0.0.1:8200`). When set, Next.js rewrites `/api/v1/*` and `/healthz` to it. |
+
+## Hybrid Authentication Architecture
+
+1. **In-memory Access Token (`src/stores/authStore.ts`)**:
+   - Short-lived JWT access tokens, user profile, and active workspace live strictly in a Zustand in-memory store.
+   - Tokens are never persisted to `localStorage`, `sessionStorage`, or JavaScript-readable cookies.
+2. **HttpOnly Refresh Cookie (`mailox_refresh`)**:
+   - Issued and rotated by `mailox-backend` with `HttpOnly`, `SameSite=Lax`, and `Path=/api/v1/auth`.
+   - On page load or `401` responses, `refreshSession()` in `src/lib/apiClient.ts` coalesces concurrent refresh calls onto a single `POST /api/v1/auth/refresh` request.
+3. **Fail-Closed Capabilities & OAuth**:
+   - `/api/v1/auth/capabilities` controls visibility of email sign-up and Google/GitHub OAuth buttons, failing closed (`false`) if unreachable.
+   - OAuth callbacks exchange one-time codes via `POST /api/v1/auth/oauth/exchange` on `/auth/callback`.
 
 ## Docker / Container Build & Run
 
 The `Dockerfile` uses a multi-stage `node:22-alpine` build producing Next.js standalone output (`output: "standalone"` in `next.config.ts`) and runs as an unprivileged `nextjs` user (UID/GID `1001`) on container port `3000`.
 
-`.dockerignore` excludes `.env*`, `node_modules`, tests, and local configs so **no secrets or `.env` files are baked into the image**. Always inject secrets at runtime.
+`.dockerignore` excludes `.env*`, `node_modules`, tests, and local configs. No secrets are ever baked into or injected into the `mailox-web` container image.
 
 ### Build the image
 
 ```bash
 podman build -t mailox-web:local services/mailox-web
-# or with docker:
-# docker build -t mailox-web:local services/mailox-web
 ```
 
 ### Run the container
 
-Bind the container's internal `PORT=3000` to `127.0.0.1:3002` on the host and supply environment variables at runtime:
+Bind the container's internal `PORT=3000` to `127.0.0.1:3002` on the host:
 
 ```bash
 podman run --rm \
   -p 127.0.0.1:3002:3000 \
-  --env-file services/mailox-web/.env.local \
   -e PORT=3000 \
   mailox-web:local
 ```
 
 The container exposes `3000` and includes a `HEALTHCHECK` polling `http://127.0.0.1:3000/api/health`.
-
-## Production Deployment
-
-Production deploys use a pull-based workflow so GitHub Actions never needs SSH access or VPS secrets:
-
-```text
-push to main
-  -> mailox-web-ci.yml (checks + linux/arm64 build verification on ubuntu-24.04-arm)
-  -> mailox-web-release.yml (builds linux/arm64 on ubuntu-24.04-arm, pushes ghcr.io/siddhantdeshwal1/mailox-web:production)
-  -> Oracle VPS podman-auto-update.timer (polls GHCR every 2 minutes)
-  -> Health-gated rollout (Notify=healthy on /api/health, automatic --rollback on failure)
-  -> Caddy reverse proxy (mailox.me -> 127.0.0.1:3002)
-```
-
-- **GitHub Actions (`mailox-web-ci.yml` -> `mailox-web-release.yml`)**:
-  - `mailox-web-ci.yml` runs formatting, lint, type-check, unit tests, E2E tests, `pnpm build`, and a `linux/arm64` image build check on `ubuntu-24.04-arm`.
-  - After CI passes on `main`, `mailox-web-release.yml` builds the `linux/arm64` image on `ubuntu-24.04-arm` and pushes `ghcr.io/siddhantdeshwal1/mailox-web:production` to GHCR (zero VPS SSH secrets required in GitHub).
-- **Oracle VPS (one-time bootstrap + auto-update)**:
-  - Run `deploy/ansible/bootstrap.yml` once to configure the host, Caddy (`mailox.me` -> `127.0.0.1:3002`), rootless Podman Quadlet units, and `podman-auto-update.timer`.
-  - `podman-auto-update.timer` polls GHCR every 2 minutes and rolls out new `:production` digests health-gated (`Notify=healthy` on `/api/health`), triggering automatic rollback (`--rollback`) if health checks fail.
-
-## `AuthAdapter` Design (`mailox-backend` Integration)
-
-Authentication is isolated behind an `AuthAdapter` abstraction so the UI, route guards, and cookie session lifecycle remain decoupled from where credentials are verified:
-
-1. **Current standalone mode (Demo `AuthAdapter`)**:
-   - Validates credentials against `DEMO_LOGIN_EMAIL` and `DEMO_LOGIN_PASSWORD`.
-   - Issues and verifies signed, `HttpOnly` session cookies using `AUTH_SESSION_SECRET`, `AUTH_COOKIE_SECURE`, and `AUTH_SESSION_TTL_SECONDS`.
-   - Enables standalone deployment and full UI/E2E verification before `services/mailox-backend` is live.
-
-2. **Future `mailox-backend` integration**:
-   - Implement a backend-backed `AuthAdapter` that forwards login/logout/session-validation requests to `services/mailox-backend` (using a server-side backend base URL configured at runtime).
-   - Swap the active adapter implementation in the auth factory/configuration without modifying login forms, protected routes, or client components.

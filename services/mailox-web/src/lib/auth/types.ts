@@ -1,60 +1,51 @@
-/**
- * Supported user roles within the Mailox web application.
- */
-export type AuthUserRole = "demo" | "user";
+export type AuthStatus = "unknown" | "authenticated" | "unauthenticated";
 
-/**
- * Authenticated user profile stored in the signed session payload.
- */
+export type OAuthProvider = "google" | "github";
+
 export interface AuthUser {
   id: string;
   email: string;
+  name?: string | null;
+  full_name?: string | null;
+  display_name?: string | null;
+  role?: string;
+  org_id?: string | null;
+  organization_id?: string | null;
+  email_verified?: boolean;
+  avatar_url?: string | null;
+}
+
+export interface AuthWorkspace {
+  id: string;
   name: string;
-  role: AuthUserRole;
+  slug?: string | null;
+  org_id?: string | null;
+  organization_id?: string | null;
+  role?: string | null;
 }
 
-/**
- * Verified session payload containing the user and Unix epoch timestamps (seconds).
- */
 export interface AuthSession {
+  accessToken: string;
   user: AuthUser;
-  issuedAt: number;
-  expiresAt: number;
+  workspace: AuthWorkspace | null;
 }
 
-/**
- * Credentials submitted to authenticate a user.
- */
-export interface LoginCredentials {
-  email: string;
-  password: string;
+export interface AuthCapabilities {
+  email_signup_enabled: boolean;
+  google_oauth_enabled: boolean;
+  github_oauth_enabled: boolean;
 }
 
-/**
- * Machine-readable error codes returned by {@link AuthAdapter.login}.
- */
-export type AuthErrorCode =
-  "INVALID_INPUT" | "INVALID_CREDENTIALS" | "CONFIG_ERROR";
+export interface AuthIdentity {
+  provider: OAuthProvider | string;
+  provider_user_id?: string;
+  email?: string | null;
+  connected: boolean;
+  linked_at?: string | null;
+}
 
-/**
- * Discriminated union representing the outcome of a login attempt.
- */
-export type AuthResult =
-  | {
-      ok: true;
-      user: AuthUser;
-    }
-  | {
-      ok: false;
-      error: string;
-      code: AuthErrorCode;
-    };
-
-/**
- * Pluggable authentication provider contract (demo adapter now, backend adapter later).
- */
-export interface AuthAdapter {
-  login(credentials: LoginCredentials): Promise<AuthResult>;
-  getSession(token: string | undefined): Promise<AuthSession | null>;
-  logout(): Promise<void>;
+export interface AuthIdentitiesResponse {
+  has_password: boolean;
+  identities: AuthIdentity[];
+  sign_in_methods_count?: number;
 }

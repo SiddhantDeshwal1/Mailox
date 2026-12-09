@@ -9,6 +9,7 @@ import {
   GraduationCap,
   Inbox,
   Landmark,
+  Link2,
   Menu,
   PenSquare,
   Plane,
@@ -26,9 +27,10 @@ import type { LucideIcon } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { CategoryBadge } from "@/components/CategoryBadge";
 import { PreviewBadge } from "@/components/PreviewBadge";
+import { ConnectedAccountsModal } from "@/features/auth/ConnectedAccountsModal";
 import { LogoutButton } from "@/features/auth/LogoutButton";
 import { EmailDetailView } from "@/features/inbox/EmailDetailView";
-import type { AuthUser } from "@/lib/auth";
+import type { AuthUser, AuthWorkspace } from "@/lib/auth";
 import {
   MAIL_CATEGORIES,
   type MailCategory,
@@ -37,6 +39,7 @@ import {
 
 export interface InboxShellProps {
   user: AuthUser;
+  workspace?: AuthWorkspace | null;
   emails: MockEmail[];
   initialCategory?: MailCategory;
   initialSelectedId?: string;
@@ -63,6 +66,7 @@ interface CategoryCounts {
 
 export function InboxShell({
   user,
+  workspace,
   emails,
   initialCategory = "All",
   initialSelectedId,
@@ -80,6 +84,7 @@ export function InboxShell({
     return emails[0]?.id ?? null;
   });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [connectedAccountsOpen, setConnectedAccountsOpen] = useState(false);
 
   const countsByCategory = useMemo(() => {
     const map = new Map<MailCategory, CategoryCounts>();
@@ -257,6 +262,22 @@ export function InboxShell({
         </nav>
 
         <div className="border-hairline space-y-2 border-t p-3">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setConnectedAccountsOpen(true);
+            }}
+            className="text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            <Link2
+              className="text-ink-muted h-4 w-4"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <span>Connected accounts</span>
+          </button>
+
           <Link
             href="/settings"
             onClick={() => setMobileNavOpen(false)}
@@ -273,7 +294,9 @@ export function InboxShell({
           <LogoutButton variant="sidebar" />
 
           <div className="border-hairline bg-card/80 rounded-lg border px-3 py-2">
-            <p className="text-ink-muted text-xs font-medium">Signed in as</p>
+            <p className="text-ink-muted text-xs font-medium">
+              {workspace?.name ? workspace.name : "Signed in as"}
+            </p>
             <p className="text-ink truncate font-mono text-xs">{user.email}</p>
           </div>
         </div>
@@ -547,6 +570,11 @@ export function InboxShell({
           </main>
         </div>
       </div>
+
+      <ConnectedAccountsModal
+        isOpen={connectedAccountsOpen}
+        onClose={() => setConnectedAccountsOpen(false)}
+      />
     </div>
   );
 }

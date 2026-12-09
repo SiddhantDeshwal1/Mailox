@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 
-const DEMO_EMAIL = process.env.DEMO_LOGIN_EMAIL || "demo@mailox.me";
-const DEMO_PASSWORD = process.env.DEMO_LOGIN_PASSWORD || "MailoxDemo!2026";
+const TEST_EMAIL = "owner@mailox.me";
 
 function getMobileMenuButton(page: Page): Locator {
   return page.getByRole("button", {
@@ -32,7 +31,252 @@ async function ensureLocatorVisible(
   }
 }
 
-test.describe("mailox-web authentication and inbox flow", () => {
+interface MockAuthState {
+  authenticated: boolean;
+  capabilities: {
+    email_signup_enabled: boolean;
+    google_oauth_enabled: boolean;
+    github_oauth_enabled: boolean;
+  };
+  capabilitiesStatus: number;
+  refreshCalls: number;
+  exchangeCalls: number;
+  hasPassword: boolean;
+  identities: Array<{ provider: string; email: string; connected: boolean }>;
+}
+
+async function installAuthRoutes(
+  page: Page,
+  initial: Partial<MockAuthState> = {}
+): Promise<MockAuthState> {
+  const state: MockAuthState = {
+    authenticated: false,
+    capabilities: {
+      email_signup_enabled: true,
+      google_oauth_enabled: true,
+      github_oauth_enabled: true,
+    },
+    capabilitiesStatus: 200,
+    refreshCalls: 0,
+    exchangeCalls: 0,
+    hasPassword: true,
+    identities: [
+      { provider: "google", email: "owner@gmail.com", connected: true },
+    ],
+    ...initial,
+  };
+
+  await page.route("**/api/v1/auth/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const pathname = url.pathname;
+    const method = request.method();
+
+    if (pathname === "/api/v1/auth/capabilities" && method === "GET") {
+      if (state.capabilitiesStatus !== 200) {
+        await route.fulfill({
+          status: state.capabilitiesStatus,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Unavailable" }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(state.capabilities),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/refresh" && method === "POST") {
+      state.refreshCalls += 1;
+      if (!state.authenticated) {
+        await route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "No valid refresh session" }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access_token: "e2e-refreshed-jwt",
+          user: { id: "u-e2e", email: TEST_EMAIL, role: "owner" },
+          workspace: {
+            id: "ws-e2e",
+            name: "Mailox Workspace",
+            org_id: "org-e2e",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/login" && method === "POST") {
+      const body = request.postDataJSON() as {
+        email?: string;
+        password?: string;
+      };
+      if (body.password === "LockedPassword!1") {
+        await route.fulfill({
+          status: 429,
+          headers: { "Retry-After": "900" },
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Too many failed sign-in attempts." }),
+        });
+        return;
+      }
+      if (body.email !== TEST_EMAIL || body.password !== "MailoxSecret!2026") {
+        await route.fulfill({
+          status: 401,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Invalid email or password." }),
+        });
+        return;
+      }
+      state.authenticated = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access_token: "e2e-login-jwt",
+          user: { id: "u-e2e", email: TEST_EMAIL, role: "owner" },
+          workspace: {
+            id: "ws-e2e",
+            name: "Mailox Workspace",
+            org_id: "org-e2e",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/signup/start" && method === "POST") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ resend_cooldown_seconds: 60 }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/signup/verify" && method === "POST") {
+      const body = request.postDataJSON() as { email?: string; code?: string };
+      if (body.code !== "654321") {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Invalid verification code." }),
+        });
+        return;
+      }
+      state.authenticated = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access_token: "e2e-signup-jwt",
+          user: { id: "u-new", email: body.email || TEST_EMAIL, role: "user" },
+          workspace: {
+            id: "ws-new",
+            name: "Personal Workspace",
+            org_id: "org-new",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/oauth/exchange" && method === "POST") {
+      state.exchangeCalls += 1;
+      const body = request.postDataJSON() as {
+        code?: string;
+        provider?: string;
+        intent?: string;
+      };
+      if (body.code === "collision-code") {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "email_collision",
+            detail: "Email belongs to an existing account.",
+          }),
+        });
+        return;
+      }
+      state.authenticated = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          intent: body.intent || "login",
+          provider: body.provider || "google",
+          linked: body.intent === "link",
+          access_token: "e2e-oauth-jwt",
+          user: { id: "u-e2e", email: TEST_EMAIL, role: "owner" },
+          workspace: {
+            id: "ws-e2e",
+            name: "Mailox Workspace",
+            org_id: "org-e2e",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/identities" && method === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          has_password: state.hasPassword,
+          identities: state.identities,
+        }),
+      });
+      return;
+    }
+
+    if (
+      pathname.startsWith("/api/v1/auth/identities/") &&
+      method === "DELETE"
+    ) {
+      const provider = pathname.split("/").pop() || "";
+      const total = (state.hasPassword ? 1 : 0) + state.identities.length;
+      if (total <= 1) {
+        await route.fulfill({
+          status: 409,
+          contentType: "application/json",
+          body: JSON.stringify({
+            code: "LAST_SIGN_IN_METHOD",
+            detail: "Cannot disconnect your last sign-in method.",
+          }),
+        });
+        return;
+      }
+      state.identities = state.identities.filter(
+        (item) => item.provider !== provider
+      );
+      await route.fulfill({ status: 204, body: "" });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/logout" && method === "POST") {
+      state.authenticated = false;
+      await route.fulfill({ status: 200, body: JSON.stringify({ ok: true }) });
+      return;
+    }
+
+    await route.fulfill({ status: 404, body: "{}" });
+  });
+
+  return state;
+}
+
+test.describe("mailox-web hybrid authentication and inbox flow", () => {
   test("GET /api/health returns 200 and service status payload", async ({
     request,
   }) => {
@@ -46,9 +290,19 @@ test.describe("mailox-web authentication and inbox flow", () => {
     });
   });
 
-  test("unauthenticated visits to protected routes redirect to login with next param", async ({
+  test("landing page stays public and protected routes redirect to login with next param", async ({
     page,
   }) => {
+    await installAuthRoutes(page);
+
+    await page.goto("/");
+    await expect(page).toHaveURL(/\/$/);
+    await expect(
+      page.getByRole("heading", {
+        name: /an inbox that sorts itself before you open it/i,
+      })
+    ).toBeVisible();
+
     await page.goto("/inbox");
     await expect(page).toHaveURL(/\/login\?next=%2Finbox/);
 
@@ -56,75 +310,90 @@ test.describe("mailox-web authentication and inbox flow", () => {
     await expect(page).toHaveURL(/\/login\?next=%2Fsettings/);
   });
 
-  test("login form validates empty submission and shows unavailable registration/reset notice", async ({
+  test("capabilities fail closed when /api/v1/auth/capabilities fails or disables providers", async ({
     page,
   }) => {
+    await installAuthRoutes(page, { capabilitiesStatus: 503 });
+
+    await page.goto("/login");
+    await expect(
+      page.getByText(/new email registration is currently disabled/i)
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: /create an account/i })
+    ).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /continue with google/i })
+    ).toHaveCount(0);
+
+    await page.goto("/signup");
+    await expect(
+      page.getByText(/email registration is currently unavailable/i)
+    ).toBeVisible();
+  });
+
+  test("login form validates inputs, handles 401 and 429 lockout, and displays enabled capabilities", async ({
+    page,
+  }) => {
+    await installAuthRoutes(page);
+
     await page.goto("/login");
 
     await expect(
-      page
-        .getByText(
-          /(registration|sign[\s-]?up|password reset).*(unavailable|disabled|not available|demo)/i
-        )
-        .first()
+      page.getByRole("link", { name: /create an account/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /continue with google/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /continue with github/i })
     ).toBeVisible();
 
-    await page.getByRole("button", { name: /sign in|log in/i }).click();
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(
+      page.getByText(/please enter a valid email address/i)
+    ).toBeVisible();
 
-    await expect(page).toHaveURL(/\/login/);
-
-    const validationFeedback = page
-      .getByRole("alert")
-      .or(
-        page.getByText(
-          /email.*required|enter.*email|please enter|valid email|required/i
-        )
-      );
-    await expect(validationFeedback.first()).toBeVisible();
-  });
-
-  test("invalid credentials display an error alert and stay on /login", async ({
-    page,
-  }) => {
-    await page.goto("/login");
-
-    await page.getByLabel(/email/i).fill(DEMO_EMAIL);
+    await page.getByLabel(/email/i).fill(TEST_EMAIL);
     await page.getByLabel(/^password/i).fill("WrongPassword!999");
-    await page.getByRole("button", { name: /sign in|log in/i }).click();
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /invalid email or password/i })
+    ).toBeVisible();
 
-    await expect(page).toHaveURL(/\/login/);
-
-    const errorAlert = page
-      .getByRole("alert")
-      .filter({ hasText: /invalid|incorrect|wrong|failed|credentials/i });
-    await expect(errorAlert).toBeVisible();
+    await page.getByLabel(/^password/i).fill("LockedPassword!1");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: /too many failed sign-in attempts.*900s/i })
+    ).toBeVisible();
   });
 
-  test("full flow: login, inbox persistence across reload, category filter, email view, mobile drawer, and logout", async ({
+  test("full flow: login, reload single-flight refresh, category filter, detail view, mobile drawer, and logout", async ({
     page,
   }) => {
-    await page.goto("/login");
+    const authState = await installAuthRoutes(page);
 
-    await page.getByLabel(/email/i).fill(DEMO_EMAIL);
-    await page.getByLabel(/^password/i).fill(DEMO_PASSWORD);
-    await page.getByRole("button", { name: /sign in|log in/i }).click();
+    await page.goto("/login");
+    await page.getByLabel(/email/i).fill(TEST_EMAIL);
+    await page.getByLabel(/^password/i).fill("MailoxSecret!2026");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
 
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(
       page.getByRole("heading", { name: /all mail|inbox/i }).first()
     ).toBeVisible();
 
-    // Verify user email is displayed (opening mobile drawer first if on narrow viewport).
     const userEmailText = page
-      .getByText(DEMO_EMAIL)
+      .getByText(TEST_EMAIL)
       .filter({ visible: true })
       .first();
     await ensureLocatorVisible(page, userEmailText);
     await expect(userEmailText).toBeVisible();
 
-    // Close mobile drawer if it was opened so inbox list is unobstructed.
     const closeDrawerButton = page.getByRole("button", {
-      name: /close|dismiss/i,
+      name: /close navigation/i,
     });
     if (
       await closeDrawerButton
@@ -135,42 +404,22 @@ test.describe("mailox-web authentication and inbox flow", () => {
       await closeDrawerButton.first().click();
     }
 
-    // Verify AI-classified email items/badges render on /inbox.
-    const emailLinks = page.locator('a[href^="/inbox/"]');
-    const categoryBadge = page
-      .getByText(/\b(Work|Finance|Travel|Personal|Promotions|Security)\b/)
-      .filter({ visible: true })
-      .first();
-    await expect(categoryBadge).toBeVisible();
-
-    // Reload page and confirm session persists on /inbox.
+    // Reload wipes in-memory Zustand store and triggers single-flight /api/v1/auth/refresh
+    const callsBeforeReload = authState.refreshCalls;
     await page.reload();
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(
       page.getByRole("heading", { name: /all mail|inbox/i }).first()
     ).toBeVisible();
+    expect(authState.refreshCalls - callsBeforeReload).toBe(1);
 
-    // Filter by category (Work or Finance).
-    const workFilter = page
-      .getByRole("button", { name: /^work\b/i })
-      .or(page.getByRole("link", { name: /^work\b/i }))
-      .or(page.getByRole("tab", { name: /^work\b/i }))
-      .filter({ visible: true })
-      .first();
+    // Filter by Finance category
     const financeFilter = page
       .getByRole("button", { name: /^finance\b/i })
-      .or(page.getByRole("link", { name: /^finance\b/i }))
-      .or(page.getByRole("tab", { name: /^finance\b/i }))
       .filter({ visible: true })
       .first();
-
-    await ensureLocatorVisible(page, workFilter);
-    if (await workFilter.isVisible().catch(() => false)) {
-      await workFilter.click();
-    } else {
-      await ensureLocatorVisible(page, financeFilter);
-      await financeFilter.click();
-    }
+    await ensureLocatorVisible(page, financeFilter);
+    await financeFilter.click();
 
     if (
       await closeDrawerButton
@@ -181,33 +430,13 @@ test.describe("mailox-web authentication and inbox flow", () => {
       await closeDrawerButton.first().click();
     }
 
-    // Open/inspect an email and verify /inbox/<id> navigation.
-    if ((await emailLinks.count()) > 0) {
-      await emailLinks.first().click();
-      if (!/\/inbox\/[^/]+/.test(page.url())) {
-        const detailLink = page.locator('a[href^="/inbox/"]').first();
-        if (await detailLink.isVisible().catch(() => false)) {
-          await detailLink.click();
-        }
-      }
-    } else {
-      const firstEmailButton = page
-        .getByRole("main")
-        .getByRole("button")
-        .first();
-      await firstEmailButton.click();
-      const detailLink = page.locator('a[href^="/inbox/"]').first();
-      if (await detailLink.isVisible().catch(() => false)) {
-        await detailLink.click();
-      }
-    }
+    // Open full email detail view
+    const emailLinks = page.locator('a[href^="/inbox/"]');
+    await emailLinks.first().click();
+    await expect(page).toHaveURL(/\/inbox\/[^/]+/);
+    await expect(page.getByRole("main")).toBeVisible();
 
-    if (/\/inbox\/[^/]+/.test(page.url())) {
-      await expect(page).toHaveURL(/\/inbox\/[^/]+/);
-      await expect(page.getByRole("main")).toBeVisible();
-    }
-
-    // Verify mobile viewport (390x844) navigation button opens the drawer cleanly without horizontal overflow.
+    // Mobile drawer + zero horizontal overflow
     const previousViewport = page.viewportSize();
     if (!previousViewport || previousViewport.width >= 768) {
       await page.setViewportSize({ width: 390, height: 844 });
@@ -221,26 +450,116 @@ test.describe("mailox-web authentication and inbox flow", () => {
     await expect(mobileMenuButton).toBeVisible();
     await mobileMenuButton.click();
 
-    const drawerContent = page
-      .getByRole("dialog")
-      .or(page.getByRole("link", { name: /settings/i }))
-      .or(page.getByRole("button", { name: /sign out|log out/i }))
-      .first();
-    await expect(drawerContent).toBeVisible();
+    await expect(
+      page.getByRole("dialog", { name: /category navigation drawer/i })
+    ).toBeVisible();
     await assertNoHorizontalOverflow(page);
 
-    // Sign out and verify session is cleared.
+    // Sign out clears store + refresh session
     const signOutButton = page
-      .getByRole("button", { name: /sign out|log out/i })
+      .getByRole("button", { name: /sign out/i })
       .filter({ visible: true })
       .first();
-    await ensureLocatorVisible(page, signOutButton);
     await signOutButton.click();
 
     await expect(page).toHaveURL(/\/login/);
 
-    // Revisiting protected route redirects back to /login.
     await page.goto("/inbox");
     await expect(page).toHaveURL(/\/login\?next=%2Finbox/);
+  });
+
+  test("OTP signup flow creates session and enters /inbox", async ({
+    page,
+  }) => {
+    await installAuthRoutes(page);
+
+    await page.goto("/signup");
+    await page.getByLabel(/email address/i).fill("newuser@mailox.me");
+    await page.getByLabel(/^password$/i).fill("SecurePass123!");
+    await page.getByLabel(/confirm password/i).fill("SecurePass123!");
+    await page.getByRole("button", { name: /create account/i }).click();
+
+    await expect(page.getByLabel(/verification code/i)).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /resend code in \d+s/i })
+    ).toBeDisabled();
+
+    await page.getByLabel(/verification code/i).fill("654321");
+    await page.getByRole("button", { name: /verify & open inbox/i }).click();
+
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(
+      page.getByRole("heading", { name: /all mail|inbox/i }).first()
+    ).toBeVisible();
+  });
+
+  test("OAuth callback handles email_collision and exchanges code into /inbox or /settings", async ({
+    page,
+  }) => {
+    const authState = await installAuthRoutes(page);
+
+    await page.goto("/auth/callback?error=email_collision&provider=google");
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: /account email already exists/i })
+    ).toBeVisible();
+
+    await page.goto("/auth/callback?code=oauth-code-1&provider=google");
+    await expect(page).toHaveURL(/\/inbox$/);
+    expect(authState.exchangeCalls).toBe(1);
+
+    await page.goto(
+      "/auth/callback?code=oauth-link-2&provider=github&intent=link"
+    );
+    await expect(page).toHaveURL(/\/settings\?connected=github/);
+    await expect(
+      page.getByText(/github account connected to your mailox profile/i)
+    ).toBeVisible();
+  });
+
+  test("Connected accounts modal enforces LAST_SIGN_IN_METHOD guard and disconnects when safe", async ({
+    page,
+  }) => {
+    const authState = await installAuthRoutes(page, {
+      authenticated: true,
+      hasPassword: false,
+      identities: [
+        { provider: "google", email: "sole@gmail.com", connected: true },
+      ],
+    });
+
+    await page.goto("/settings");
+    await page
+      .getByRole("button", { name: /manage connected accounts/i })
+      .click();
+
+    const dialog = page.getByRole("dialog", {
+      name: /connected sign-in accounts/i,
+    });
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole("button", { name: /disconnect google/i })
+    ).toBeDisabled();
+    await expect(dialog.getByText(/last sign-in method/i)).toBeVisible();
+
+    // Now test safe disconnect when user also has a password
+    authState.hasPassword = true;
+    authState.identities = [
+      { provider: "google", email: "linked@gmail.com", connected: true },
+    ];
+
+    await page.reload();
+    await page
+      .getByRole("button", { name: /manage connected accounts/i })
+      .click();
+
+    const disconnectButton = page
+      .getByRole("dialog", { name: /connected sign-in accounts/i })
+      .getByRole("button", { name: /disconnect google/i });
+    await expect(disconnectButton).toBeEnabled();
+    await disconnectButton.click();
+
+    await expect(page.getByText(/google account disconnected/i)).toBeVisible();
   });
 });
