@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import {
   ArrowLeft,
   Bell,
-  CheckCircle2,
   MailCheck,
   ShieldCheck,
   SlidersHorizontal,
@@ -26,20 +25,24 @@ export default async function SettingsPage() {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-stone-50 text-zinc-900">
-      <header className="border-b border-stone-200 bg-white">
-        <div className="mx-auto flex w-full max-w-4xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+    <div className="bg-paper text-ink flex min-h-screen flex-col">
+      <header className="border-hairline bg-card h-14 border-b">
+        <div className="mx-auto flex h-full w-full max-w-4xl items-center justify-between gap-4 px-4 sm:px-6">
           <div className="flex items-center gap-4">
             <Link
               href="/inbox"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:border-stone-300 hover:bg-stone-100 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+              className="border-hairline bg-paper text-ink-secondary hover:border-hairline-strong hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
             >
-              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              <ArrowLeft
+                className="h-4 w-4"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
               <span>Back to Inbox</span>
             </Link>
             <Link
               href="/inbox"
-              className="hidden items-center rounded-md focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none sm:inline-flex"
+              className="focus-visible:ring-accent hidden items-center rounded-md focus-visible:ring-2 focus-visible:outline-none sm:inline-flex"
             >
               <BrandLogo size="sm" />
             </Link>
@@ -51,68 +54,65 @@ export default async function SettingsPage() {
 
       <main className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-4 py-8 sm:px-6">
         <div className="space-y-1">
-          <p className="text-xs font-semibold tracking-widest text-teal-700 uppercase">
-            Workspace
-          </p>
-          <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
+          <h1 className="text-ink font-serif text-3xl font-normal tracking-[-0.02em]">
             Account &amp; Preferences
           </h1>
-          <p className="text-sm text-zinc-600">
-            Manage your active session and inspect upcoming Mailox AI and
-            mailbox integration settings.
+          <p className="text-ink-secondary text-sm">
+            Manage your active session and preview upcoming mailbox and triage
+            preferences
           </p>
         </div>
 
         <section
           aria-labelledby="account-heading"
-          className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs"
+          className="border-hairline bg-card rounded-xl border p-6"
         >
-          <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="space-y-1">
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2">
                 <ShieldCheck
-                  className="h-4 w-4 text-teal-700"
+                  className="text-accent h-4 w-4 shrink-0"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
                 <h2
                   id="account-heading"
-                  className="text-base font-semibold text-zinc-950"
+                  className="text-ink text-base font-medium"
                 >
                   Signed-in Demo Account
                 </h2>
               </div>
-              <p className="text-sm text-zinc-600">
+              <p className="text-ink-secondary text-sm">
                 Your browser holds an authenticated local session issued by the
-                workspace auth adapter.
+                workspace auth adapter
               </p>
             </div>
 
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800">
-              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="text-positive inline-flex shrink-0 items-center gap-1.5 text-xs font-medium">
+              <span
+                className="bg-positive h-1.5 w-1.5 rounded-full"
+                aria-hidden="true"
+              />
               <span>Active session</span>
             </span>
           </div>
 
-          <dl className="mt-5 grid gap-4 rounded-xl border border-stone-200/80 bg-stone-50/70 p-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-xs font-medium text-stone-500">Email</dt>
-              <dd className="mt-1 font-mono text-sm text-zinc-900">
+          <dl className="border-hairline bg-paper mt-5 grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
+            <div className="min-w-0">
+              <dt className="text-ink-muted text-xs">Email</dt>
+              <dd className="text-ink mt-1 font-mono text-sm break-all">
                 {session.user.email}
               </dd>
             </div>
-            <div>
-              <dt className="text-xs font-medium text-stone-500">
-                Auth Adapter
-              </dt>
-              <dd className="mt-1 font-mono text-sm text-zinc-900">
+            <div className="min-w-0">
+              <dt className="text-ink-muted text-xs">Auth Adapter</dt>
+              <dd className="text-ink mt-1 font-mono text-sm">
                 DemoAuthAdapter
               </dd>
             </div>
-            <div>
-              <dt className="text-xs font-medium text-stone-500">
-                Session Status
-              </dt>
-              <dd className="mt-1 text-sm font-medium text-emerald-700">
+            <div className="min-w-0">
+              <dt className="text-ink-muted text-xs">Session Status</dt>
+              <dd className="text-positive mt-1 text-sm font-medium">
                 Authenticated ({session.user.role})
               </dd>
             </div>
@@ -122,34 +122,36 @@ export default async function SettingsPage() {
         <div className="grid gap-4">
           <section
             aria-labelledby="ai-threshold-heading"
-            className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs"
+            className="border-hairline bg-card rounded-xl border p-6"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 rounded-lg border border-stone-200 bg-stone-50 p-2 text-zinc-600">
-                  <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <SlidersHorizontal
+                    className="text-ink-muted h-4 w-4 shrink-0"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
                   <h2
                     id="ai-threshold-heading"
-                    className="text-base font-semibold text-zinc-950"
+                    className="text-ink text-base font-medium"
                   >
                     Mailox AI Auto-Classification Threshold
                   </h2>
-                  <p className="mt-1 text-sm text-zinc-600">
-                    Configure the minimum confidence required before Mailox AI
-                    automatically assigns parent and subcategory labels.
-                  </p>
                 </div>
+                <p className="text-ink-secondary text-sm">
+                  Configure the minimum confidence required before Mailox AI
+                  automatically assigns parent and subcategory labels
+                </p>
               </div>
-              <PreviewBadge label="Preview" />
+              <PreviewBadge label="Preview" className="shrink-0" />
             </div>
 
-            <div className="mt-4 flex items-center justify-between gap-4 rounded-xl border border-stone-200/80 bg-stone-50/70 px-4 py-3">
-              <div className="flex-1">
+            <div className="border-hairline bg-paper mt-4 flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
+              <div className="min-w-0 flex-1">
                 <label
                   htmlFor="ai-threshold-preview"
-                  className="block text-xs font-medium text-zinc-700"
+                  className="text-ink-secondary block text-xs font-medium tabular-nums"
                 >
                   Confidence threshold (85% default)
                 </label>
@@ -160,10 +162,10 @@ export default async function SettingsPage() {
                   max={99}
                   defaultValue={85}
                   disabled
-                  className="mt-2 w-full cursor-not-allowed accent-teal-700 opacity-60"
+                  className="accent-accent mt-2 w-full cursor-not-allowed opacity-60"
                 />
               </div>
-              <span className="font-mono text-sm font-semibold text-zinc-500 tabular-nums">
+              <span className="text-ink-secondary shrink-0 font-mono text-sm font-medium tabular-nums">
                 85%
               </span>
             </div>
@@ -171,27 +173,29 @@ export default async function SettingsPage() {
 
           <section
             aria-labelledby="imap-oauth-heading"
-            className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs"
+            className="border-hairline bg-card rounded-xl border p-6"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 rounded-lg border border-stone-200 bg-stone-50 p-2 text-zinc-600">
-                  <MailCheck className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <MailCheck
+                    className="text-ink-muted h-4 w-4 shrink-0"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
                   <h2
                     id="imap-oauth-heading"
-                    className="text-base font-semibold text-zinc-950"
+                    className="text-ink text-base font-medium"
                   >
                     IMAP / OAuth Mailbox Connections
                   </h2>
-                  <p className="mt-1 text-sm text-zinc-600">
-                    Link Gmail, Microsoft 365, or standard IMAP mailboxes once
-                    the backend sync service is connected.
-                  </p>
                 </div>
+                <p className="text-ink-secondary text-sm">
+                  Link Gmail, Microsoft 365, or standard IMAP mailboxes once the
+                  backend sync service is connected
+                </p>
               </div>
-              <PreviewBadge label="Preview" />
+              <PreviewBadge label="Preview" className="shrink-0" />
             </div>
 
             <div className="mt-4 flex flex-wrap gap-2">
@@ -199,7 +203,7 @@ export default async function SettingsPage() {
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="cursor-not-allowed rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-medium text-zinc-400"
+                className="border-hairline bg-paper text-ink-muted cursor-not-allowed rounded-lg border px-3.5 py-2 text-xs font-medium"
               >
                 Connect Google Workspace
               </button>
@@ -207,7 +211,7 @@ export default async function SettingsPage() {
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="cursor-not-allowed rounded-lg border border-stone-200 bg-stone-50 px-3.5 py-2 text-xs font-medium text-zinc-400"
+                className="border-hairline bg-paper text-ink-muted cursor-not-allowed rounded-lg border px-3.5 py-2 text-xs font-medium"
               >
                 Add Custom IMAP Account
               </button>
@@ -216,31 +220,33 @@ export default async function SettingsPage() {
 
           <section
             aria-labelledby="digest-heading"
-            className="rounded-2xl border border-stone-200 bg-white p-6 shadow-xs"
+            className="border-hairline bg-card rounded-xl border p-6"
           >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <div className="mt-0.5 rounded-lg border border-stone-200 bg-stone-50 p-2 text-zinc-600">
-                  <Bell className="h-4 w-4" aria-hidden="true" />
-                </div>
-                <div>
+            <div className="flex items-start justify-between gap-4">
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex items-center gap-2">
+                  <Bell
+                    className="text-ink-muted h-4 w-4 shrink-0"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
                   <h2
                     id="digest-heading"
-                    className="text-base font-semibold text-zinc-950"
+                    className="text-ink text-base font-medium"
                   >
                     Notification Digest
                   </h2>
-                  <p className="mt-1 text-sm text-zinc-600">
-                    Receive a morning summary of high-priority Work, Finance,
-                    and Security messages while batching Promotions.
-                  </p>
                 </div>
+                <p className="text-ink-secondary text-sm">
+                  Receive a morning summary of high-priority Work, Finance, and
+                  Security messages while batching Promotions
+                </p>
               </div>
-              <PreviewBadge label="Preview" />
+              <PreviewBadge label="Preview" className="shrink-0" />
             </div>
 
-            <div className="mt-4 flex items-center justify-between rounded-xl border border-stone-200/80 bg-stone-50/70 px-4 py-3">
-              <span className="text-xs font-medium text-zinc-600">
+            <div className="border-hairline bg-paper mt-4 flex items-center justify-between gap-4 rounded-lg border px-4 py-3">
+              <span className="text-ink-secondary text-xs font-medium tabular-nums">
                 Daily 08:00 AM summary digest
               </span>
               <button
@@ -249,9 +255,9 @@ export default async function SettingsPage() {
                 aria-checked="false"
                 disabled
                 aria-disabled="true"
-                className="cursor-not-allowed rounded-full border border-stone-200 bg-white px-3 py-1 font-mono text-[11px] font-medium text-zinc-400"
+                className="border-hairline bg-card text-ink-muted shrink-0 cursor-not-allowed rounded-md border px-3 py-1 font-mono text-xs"
               >
-                Disabled (Preview)
+                Disabled
               </button>
             </div>
           </section>
