@@ -1,0 +1,1 @@
+"""Mailox FastAPI backend package."""
