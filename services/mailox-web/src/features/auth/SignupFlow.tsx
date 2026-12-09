@@ -10,6 +10,7 @@ import {
   Lock,
   Mail,
   ShieldAlert,
+  User,
 } from "lucide-react";
 import { OtpVerificationForm } from "@/features/auth/OtpVerificationForm";
 import { SocialAuthButtons } from "@/features/auth/SocialAuthButtons";
@@ -28,12 +29,16 @@ export interface SignupFlowProps {
   initialCapabilities?: AuthCapabilities;
   initialCooldownSeconds?: number;
   onOAuthNavigate?: (url: string) => void;
+  embedded?: boolean;
+  onSwitchToLogin?: () => void;
 }
 
 export function SignupFlow({
   initialCapabilities,
   initialCooldownSeconds = 60,
   onOAuthNavigate,
+  embedded = false,
+  onSwitchToLogin,
 }: SignupFlowProps) {
   const router = useRouter();
   const [capabilities, setCapabilities] = useState<AuthCapabilities>(
@@ -42,6 +47,7 @@ export function SignupFlow({
   const [isLoadingCapabilities, setIsLoadingCapabilities] =
     useState(!initialCapabilities);
   const [step, setStep] = useState<"form" | "otp">("form");
+  const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -57,6 +63,8 @@ export function SignupFlow({
 
   useEffect(() => {
     if (initialCapabilities) {
+      setCapabilities(initialCapabilities);
+      setIsLoadingCapabilities(false);
       return;
     }
 
@@ -101,11 +109,13 @@ export function SignupFlow({
       return;
     }
 
+    const trimmedName = fullName.trim();
     setIsSubmitting(true);
     try {
       const response = await startSignup({
         email: trimmedEmail,
         password,
+        ...(trimmedName ? { name: trimmedName } : {}),
       });
 
       setPendingEmail(trimmedEmail);
@@ -174,12 +184,22 @@ export function SignupFlow({
           </div>
         </div>
 
-        <Link
-          href="/login"
-          className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-10 w-full items-center justify-center rounded-lg px-4 text-sm font-medium text-white transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
-        >
-          Back to sign in
-        </Link>
+        {onSwitchToLogin ? (
+          <button
+            type="button"
+            onClick={onSwitchToLogin}
+            className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-10 w-full items-center justify-center rounded-lg px-4 text-sm font-medium text-white transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            Back to sign in
+          </button>
+        ) : (
+          <Link
+            href="/login"
+            className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-10 w-full items-center justify-center rounded-lg px-4 text-sm font-medium text-white transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+          >
+            Back to sign in
+          </Link>
+        )}
       </div>
     );
   }
@@ -228,6 +248,34 @@ export function SignupFlow({
             <span>{serverError}</span>
           </div>
         ) : null}
+
+        <div className="space-y-2">
+          <label
+            htmlFor="signup-name"
+            className="text-ink flex items-center justify-between text-sm font-medium"
+          >
+            <span>Full name</span>
+            <span className="text-ink-muted text-xs font-normal">Optional</span>
+          </label>
+          <div className="relative">
+            <User
+              className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <input
+              id="signup-name"
+              name="name"
+              type="text"
+              autoComplete="name"
+              value={fullName}
+              onChange={(event) => setFullName(event.target.value)}
+              placeholder="Alex Mercer"
+              disabled={isSubmitting}
+              className="border-hairline-strong focus:border-accent focus:ring-accent/15 bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed"
+            />
+          </div>
+        </div>
 
         <div className="space-y-2">
           <label
@@ -398,15 +446,27 @@ export function SignupFlow({
         </button>
       </form>
 
-      <div className="border-hairline bg-paper flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs">
-        <span className="text-ink-secondary">Already have an account?</span>
-        <Link
-          href="/login"
-          className="text-accent hover:text-accent-hover focus-visible:ring-accent rounded-md font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
-        >
-          Sign in
-        </Link>
-      </div>
+      {!embedded ? (
+        <div className="border-hairline bg-paper flex items-center justify-between gap-3 rounded-lg border px-4 py-3 text-xs">
+          <span className="text-ink-secondary">Already have an account?</span>
+          {onSwitchToLogin ? (
+            <button
+              type="button"
+              onClick={onSwitchToLogin}
+              className="text-accent hover:text-accent-hover focus-visible:ring-accent rounded-md font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+            >
+              Sign in
+            </button>
+          ) : (
+            <Link
+              href="/login"
+              className="text-accent hover:text-accent-hover focus-visible:ring-accent rounded-md font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+            >
+              Sign in
+            </Link>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

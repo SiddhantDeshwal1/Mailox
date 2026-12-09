@@ -7,7 +7,7 @@ import { AuthGuard } from "@/providers/AuthGuard";
 
 export const metadata: Metadata = {
   title: "Sign in | Mailox",
-  description: "Sign in to your Mailox workspace.",
+  description: "Sign in or create an account for your Mailox workspace.",
 };
 
 function sanitizeNextPath(nextPath?: string): string {
@@ -28,7 +28,12 @@ function sanitizeNextPath(nextPath?: string): string {
 }
 
 interface LoginPageProps {
-  searchParams: Promise<{ next?: string }>;
+  searchParams: Promise<{
+    next?: string;
+    mode?: string;
+    tab?: string;
+    error?: string;
+  }>;
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
@@ -37,7 +42,21 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     typeof resolvedSearchParams?.next === "string"
       ? resolvedSearchParams.next
       : undefined;
+  const rawMode =
+    typeof resolvedSearchParams?.mode === "string"
+      ? resolvedSearchParams.mode
+      : undefined;
+  const rawTab =
+    typeof resolvedSearchParams?.tab === "string"
+      ? resolvedSearchParams.tab
+      : undefined;
   const nextPath = sanitizeNextPath(rawNext);
+  const initialMode =
+    rawMode === "signup" || rawTab === "signup" ? "signup" : "login";
+  const oauthError =
+    typeof resolvedSearchParams?.error === "string"
+      ? resolvedSearchParams.error
+      : null;
 
   return (
     <AuthGuard mode="guest" redirectTo={nextPath}>
@@ -68,15 +87,19 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           <div className="w-full max-w-md space-y-6">
             <div className="space-y-2 text-center">
               <h1 className="text-ink font-serif text-3xl font-normal tracking-[-0.02em]">
-                Sign in to Mailox
+                Welcome to Mailox
               </h1>
               <p className="text-ink-secondary text-sm">
-                Enter your workspace credentials to open your triaged inbox
+                Sign in with email or Google, or create a workspace account
               </p>
             </div>
 
             <div className="border-hairline bg-card rounded-xl border p-6 sm:p-8">
-              <LoginForm nextPath={nextPath} />
+              <LoginForm
+                nextPath={nextPath}
+                initialMode={initialMode}
+                oauthError={oauthError}
+              />
             </div>
           </div>
         </main>

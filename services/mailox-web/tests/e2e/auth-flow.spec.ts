@@ -562,4 +562,69 @@ test.describe("mailox-web hybrid authentication and inbox flow", () => {
 
     await expect(page.getByText(/google account disconnected/i)).toBeVisible();
   });
+
+  test("/login renders clear alert feedback for ?error=email_collision", async ({
+    page,
+  }) => {
+    await installAuthRoutes(page);
+
+    await page.goto("/login?error=email_collision");
+
+    const alert = page
+      .getByRole("alert")
+      .filter({
+        hasText: /already exists|existing.*account|different sign-in method/i,
+      })
+      .first();
+    await expect(alert).toBeVisible();
+  });
+
+  test("/login displays Google OAuth button and supports Sign in / Sign up tab switching with OTP verification", async ({
+    page,
+  }) => {
+    await installAuthRoutes(page, {
+      capabilities: {
+        email_signup_enabled: true,
+        google_oauth_enabled: true,
+        github_oauth_enabled: false,
+      },
+    });
+
+    await page.goto("/login");
+
+    await expect(
+      page.getByRole("button", { name: /continue with google/i })
+    ).toBeVisible();
+
+    const tablist = page.getByRole("tablist");
+    await expect(tablist).toBeVisible();
+
+    const signInTab = tablist.getByRole("tab", { name: /sign in/i });
+    const signUpTab = tablist.getByRole("tab", { name: /sign up/i });
+
+    await expect(signInTab).toHaveAttribute("aria-selected", "true");
+    await signUpTab.click();
+    await expect(signUpTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel(/confirm password/i)).toBeVisible();
+
+    await signInTab.click();
+    await expect(signInTab).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByLabel(/confirm password/i)).toHaveCount(0);
+
+    await signUpTab.click();
+    await page.getByLabel(/full name/i).fill("Tab Signup User");
+    await page.getByLabel(/email address/i).fill("tab-signup@mailox.me");
+    await page.getByLabel(/^password$/i).fill("SecurePass123!");
+    await page.getByLabel(/confirm password/i).fill("SecurePass123!");
+    await page.getByRole("button", { name: /create account/i }).click();
+
+    await expect(page.getByLabel(/verification code/i)).toBeVisible();
+    await page.getByLabel(/verification code/i).fill("654321");
+    await page.getByRole("button", { name: /verify & open inbox/i }).click();
+
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(
+      page.getByRole("heading", { name: /all mail|inbox/i }).first()
+    ).toBeVisible();
+  });
 });

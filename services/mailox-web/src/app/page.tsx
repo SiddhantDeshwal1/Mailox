@@ -121,17 +121,23 @@ export default function HomePage() {
 
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-2 sm:gap-3"
+            className="flex items-center gap-1.5 sm:gap-2"
           >
             <Link
+              href="/signup"
+              className="text-ink-secondary hover:text-ink focus-visible:ring-accent hidden rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none sm:inline-flex"
+            >
+              Create account
+            </Link>
+            <Link
               href="/login"
-              className="text-ink-secondary hover:text-ink rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              className="text-ink-secondary hover:text-ink focus-visible:ring-accent rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
             >
               Sign in
             </Link>
             <Link
               href="/inbox"
-              className="bg-accent hover:bg-accent-hover inline-flex h-9 items-center rounded-lg px-4 text-sm font-medium text-white transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+              className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-9 items-center rounded-lg px-3.5 text-sm font-medium whitespace-nowrap text-white transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none sm:px-4"
             >
               Open Inbox
             </Link>
@@ -156,7 +162,7 @@ export default function HomePage() {
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
                   href="/inbox"
-                  className="bg-accent hover:bg-accent-hover inline-flex h-11 items-center gap-2 rounded-lg px-5 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
+                  className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-11 items-center gap-2 rounded-lg px-5 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none active:scale-[0.98]"
                 >
                   <span>Open Inbox</span>
                   <ArrowRight
@@ -167,9 +173,15 @@ export default function HomePage() {
                 </Link>
                 <Link
                   href="/login"
-                  className="border-hairline-strong bg-card text-ink hover:bg-raised/60 inline-flex h-11 items-center rounded-lg border px-5 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  className="border-hairline-strong bg-card text-ink hover:bg-raised/60 focus-visible:ring-accent inline-flex h-11 items-center rounded-lg border px-5 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
                 >
                   Sign in
+                </Link>
+                <Link
+                  href="/signup"
+                  className="text-ink-secondary hover:text-ink focus-visible:ring-accent inline-flex h-11 items-center rounded-lg px-3 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+                >
+                  Create account
                 </Link>
               </div>
 
@@ -307,6 +319,12 @@ export default function HomePage() {
           </div>
 
           <div className="text-ink-secondary flex items-center gap-6 text-xs font-medium">
+            <Link
+              href="/signup"
+              className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+            >
+              Create account
+            </Link>
             <Link
               href="/login"
               className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"

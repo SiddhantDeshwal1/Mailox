@@ -216,4 +216,107 @@ describe("LoginForm", () => {
       workspace: { id: "w-1", name: "Primary" },
     });
   });
+
+  it("switches between Sign in and Sign up tabs inline on /login", () => {
+    render(
+      <LoginForm
+        initialCapabilities={{
+          email_signup_enabled: true,
+          google_oauth_enabled: true,
+          github_oauth_enabled: false,
+        }}
+      />
+    );
+
+    const tablist = screen.getByRole("tablist");
+    expect(tablist).toBeInTheDocument();
+
+    const signInTab = screen.getByRole("tab", { name: /sign in/i });
+    const signUpTab = screen.getByRole("tab", { name: /sign up/i });
+
+    expect(signInTab).toHaveAttribute("aria-selected", "true");
+    expect(signUpTab).toHaveAttribute("aria-selected", "false");
+    expect(
+      screen.queryByLabelText(/confirm password/i)
+    ).not.toBeInTheDocument();
+
+    fireEvent.click(signUpTab);
+
+    expect(signUpTab).toHaveAttribute("aria-selected", "true");
+    expect(signInTab).toHaveAttribute("aria-selected", "false");
+    expect(screen.getByLabelText(/full name/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/confirm password/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /create account/i })
+    ).toBeInTheDocument();
+
+    fireEvent.click(signInTab);
+
+    expect(signInTab).toHaveAttribute("aria-selected", "true");
+    expect(signUpTab).toHaveAttribute("aria-selected", "false");
+    expect(
+      screen.queryByLabelText(/confirm password/i)
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /^sign in$/i })
+    ).toBeInTheDocument();
+  });
+
+  it("renders OAuth alert guidance for email_collision and oauth_state_invalid", () => {
+    const { rerender } = render(
+      <LoginForm
+        initialCapabilities={{
+          email_signup_enabled: true,
+          google_oauth_enabled: true,
+          github_oauth_enabled: false,
+        }}
+        oauthError="email_collision"
+      />
+    );
+
+    const collisionAlert = screen.getByRole("alert");
+    expect(collisionAlert).toHaveTextContent(
+      /already exists|existing.*account|different sign-in method/i
+    );
+
+    rerender(
+      <LoginForm
+        initialCapabilities={{
+          email_signup_enabled: true,
+          google_oauth_enabled: true,
+          github_oauth_enabled: false,
+        }}
+        oauthError="oauth_state_invalid"
+      />
+    );
+
+    const stateAlert = screen.getByRole("alert");
+    expect(stateAlert).toHaveTextContent(/expired|invalid|try again/i);
+  });
+
+  it("triggers Google OAuth start endpoint when google_oauth_enabled is true", () => {
+    const onOAuthNavigate = vi.fn();
+
+    render(
+      <LoginForm
+        initialCapabilities={{
+          email_signup_enabled: false,
+          google_oauth_enabled: true,
+          github_oauth_enabled: false,
+        }}
+        onOAuthNavigate={onOAuthNavigate}
+      />
+    );
+
+    const googleButton = screen.getByRole("button", {
+      name: /continue with google/i,
+    });
+    expect(googleButton).toBeEnabled();
+
+    fireEvent.click(googleButton);
+    expect(onOAuthNavigate).toHaveBeenCalledTimes(1);
+    expect(onOAuthNavigate).toHaveBeenCalledWith(
+      "/api/v1/auth/oauth/google/start"
+    );
+  });
 });

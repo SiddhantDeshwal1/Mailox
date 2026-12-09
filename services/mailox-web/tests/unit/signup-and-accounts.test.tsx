@@ -87,6 +87,9 @@ describe("SignupFlow and ConnectedAccountsModal", () => {
       />
     );
 
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: "Jane Doe" },
+    });
     fireEvent.change(screen.getByLabelText(/email address/i), {
       target: { value: "new@mailox.me" },
     });
@@ -100,6 +103,16 @@ describe("SignupFlow and ConnectedAccountsModal", () => {
 
     await waitFor(() => {
       expect(screen.getByLabelText(/verification code/i)).toBeInTheDocument();
+    });
+
+    const startCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/auth/signup/start")
+    );
+    expect(startCall).toBeDefined();
+    expect(JSON.parse(String(startCall?.[1]?.body))).toEqual({
+      email: "new@mailox.me",
+      password: "StrongPass123!",
+      name: "Jane Doe",
     });
 
     const resendBtn = screen.getByRole("button", {
@@ -118,6 +131,97 @@ describe("SignupFlow and ConnectedAccountsModal", () => {
       expect(mockReplace).toHaveBeenCalledWith("/inbox");
     });
     expect(useAuthStore.getState().accessToken).toBe("signup-jwt-999");
+  });
+
+  it("omits name when optional Full name is blank and sends trimmed name when provided", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resend_cooldown_seconds: 60 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ resend_cooldown_seconds: 60 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+
+    const { unmount } = render(
+      <SignupFlow
+        initialCapabilities={{
+          email_signup_enabled: true,
+          google_oauth_enabled: false,
+          github_oauth_enabled: false,
+        }}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: "noname@mailox.me" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/verification code/i)).toBeInTheDocument();
+    });
+
+    const firstStartCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/auth/signup/start")
+    );
+    expect(firstStartCall).toBeDefined();
+    expect(JSON.parse(String(firstStartCall?.[1]?.body))).toEqual({
+      email: "noname@mailox.me",
+      password: "StrongPass123!",
+    });
+
+    unmount();
+    fetchMock.mockClear();
+
+    render(
+      <SignupFlow
+        initialCapabilities={{
+          email_signup_enabled: true,
+          google_oauth_enabled: false,
+          github_oauth_enabled: false,
+        }}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/full name/i), {
+      target: { value: "  Alex Rivera  " },
+    });
+    fireEvent.change(screen.getByLabelText(/email address/i), {
+      target: { value: "alex@mailox.me" },
+    });
+    fireEvent.change(screen.getByLabelText(/^password$/i), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.change(screen.getByLabelText(/confirm password/i), {
+      target: { value: "StrongPass123!" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create account/i }));
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/verification code/i)).toBeInTheDocument();
+    });
+
+    const secondStartCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/auth/signup/start")
+    );
+    expect(secondStartCall).toBeDefined();
+    expect(JSON.parse(String(secondStartCall?.[1]?.body))).toEqual({
+      email: "alex@mailox.me",
+      password: "StrongPass123!",
+      name: "Alex Rivera",
+    });
   });
 
   it("enforces LAST_SIGN_IN_METHOD guard and allows connecting/disconnecting when multiple methods exist", async () => {

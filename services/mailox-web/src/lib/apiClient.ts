@@ -6,8 +6,11 @@ import type {
   AuthUser,
   AuthWorkspace,
   OAuthProvider,
+  StartSignupInput,
 } from "@/lib/auth/types";
 import { useAuthStore } from "@/stores/authStore";
+
+export type { StartSignupInput };
 
 export const DEFAULT_AUTH_CAPABILITIES: AuthCapabilities = Object.freeze({
   email_signup_enabled: false,
@@ -47,11 +50,6 @@ interface RawSessionPayload {
 }
 
 export interface LoginCredentials {
-  email: string;
-  password: string;
-}
-
-export interface StartSignupInput {
   email: string;
   password: string;
 }
@@ -404,6 +402,7 @@ export async function startSignup(
     body: JSON.stringify({
       email: input.email,
       password: input.password,
+      ...(input.name?.trim() ? { name: input.name.trim() } : {}),
     }),
   });
 
@@ -657,4 +656,35 @@ export async function unlinkIdentity(provider: string): Promise<void> {
       `Unable to disconnect ${provider} account.`
     );
   }
+}
+
+const OAUTH_ERROR_MESSAGES: Record<string, string> = {
+  email_collision:
+    "An account with this email already exists using another sign-in method. Sign in with that method first, then connect Google in Settings.",
+  oauth_state_invalid:
+    "Your Google sign-in session expired or could not be verified. Please try again.",
+  oauth_unverified_email:
+    "Your Google account must have a verified email address to sign in.",
+  oauth_provider_disabled: "This OAuth sign-in provider is currently disabled.",
+  account_disabled: "This account has been disabled or is unavailable.",
+  oauth_provider_error:
+    "Google sign-in could not be completed. Please try again.",
+};
+
+export function formatOAuthErrorMessage(
+  errorCode?: string | null
+): string | null {
+  if (!errorCode) {
+    return null;
+  }
+
+  const normalized = errorCode.trim();
+  if (!normalized) {
+    return null;
+  }
+
+  return (
+    OAUTH_ERROR_MESSAGES[normalized] ??
+    `Sign-in could not be completed (${normalized}). Please try again.`
+  );
 }

@@ -49,3 +49,9 @@ export interface AuthIdentitiesResponse {
   identities: AuthIdentity[];
   sign_in_methods_count?: number;
 }
+
+export interface StartSignupInput {
+  email: string;
+  password: string;
+  name?: string;
+}
