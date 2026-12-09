@@ -1,11 +1,5 @@
 import Link from "next/link";
-import {
-  ArrowRight,
-  FolderTree,
-  Layers,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { CategoryBadge } from "@/components/CategoryBadge";
 import { PreviewBadge } from "@/components/PreviewBadge";
@@ -94,33 +88,33 @@ const TAXONOMY_DOMAINS: readonly string[] = [
 
 const HIGHLIGHTS = [
   {
-    title: "Zero-Rule Triage",
+    index: "01",
+    title: "Zero-rule triage",
     description:
-      "Mailox reads incoming messages directly and separates spam or phishing from genuine mail—no brittle filters or manual folders to maintain.",
-    icon: ShieldCheck,
+      "Mailox reads incoming messages directly and separates spam or phishing from genuine mail with no brittle filters or manual folders to maintain.",
   },
   {
-    title: "Hierarchical Taxonomy",
+    index: "02",
+    title: "Hierarchical taxonomy",
     description:
       "Every message resolves to a clear parent category and granular subcategory with a calibrated confidence score for instant scanning.",
-    icon: FolderTree,
   },
   {
-    title: "Demo Workspace Ready",
+    index: "03",
+    title: "Ready to inspect",
     description:
-      "Step straight into a pre-seeded inbox workspace to inspect automated triage, category filters, and message views without setup.",
-    icon: Layers,
+      "Step straight into a pre-seeded demo workspace to inspect automated triage, category filters, and message views without setup.",
   },
 ] as const;
 
 export default function HomePage() {
   return (
-    <div className="flex min-h-screen flex-col bg-stone-50 text-zinc-900">
-      <header className="sticky top-0 z-20 border-b border-stone-200 bg-stone-50/90 backdrop-blur-sm">
+    <div className="bg-paper text-ink flex min-h-screen flex-col">
+      <header className="border-hairline bg-paper/95 sticky top-0 z-20 border-b backdrop-blur-xs">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <Link
             href="/"
-            className="rounded-md focus-visible:ring-2 focus-visible:ring-teal-700 focus-visible:outline-none"
+            className="focus-visible:ring-accent rounded-md focus-visible:ring-2 focus-visible:outline-none"
           >
             <BrandLogo size="md" />
           </Link>
@@ -131,112 +125,116 @@ export default function HomePage() {
           >
             <Link
               href="/login"
-              className="rounded-lg px-3 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-stone-200/60 hover:text-zinc-900"
+              className="text-ink-secondary hover:text-ink rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
             >
               Sign in
             </Link>
             <Link
               href="/inbox"
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#0f766e] px-3.5 py-1.5 text-sm font-medium text-white transition-colors hover:bg-[#115e59]"
+              className="bg-accent hover:bg-accent-hover inline-flex h-9 items-center rounded-lg px-4 text-sm font-medium text-white transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
             >
-              <span>Open Inbox</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              Open Inbox
             </Link>
           </nav>
         </div>
       </header>
 
       <main className="flex-1">
-        <section className="mx-auto max-w-6xl px-4 pt-12 pb-16 sm:px-6 sm:pt-16 lg:px-8 lg:pt-20 lg:pb-20">
-          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-12 lg:gap-12">
-            <div className="lg:col-span-5 lg:pt-2">
-              <div className="inline-flex items-center gap-2 rounded-full border border-stone-200 bg-white px-3 py-1 text-xs font-medium text-zinc-700">
-                <Sparkles
-                  className="h-3.5 w-3.5 text-[#0f766e]"
-                  aria-hidden="true"
-                />
-                <span>Automated Email Classification</span>
-              </div>
-
-              <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900 sm:text-4xl lg:text-[2.65rem] lg:leading-[1.12]">
-                An inbox that sorts itself before you open it.
+        <section className="mx-auto max-w-6xl px-4 pt-12 pb-16 sm:px-6 lg:px-8 lg:pt-20 lg:pb-24">
+          <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <h1 className="text-ink font-serif text-4xl font-normal tracking-[-0.025em] sm:text-5xl lg:text-[56px] lg:leading-[1.06]">
+                An inbox that sorts itself before you open it
               </h1>
 
-              <p className="mt-4 text-base leading-relaxed text-zinc-600">
+              <p className="text-ink-secondary mt-5 max-w-lg text-base leading-relaxed sm:text-lg">
                 Mailox filters spam and phishing at the gate, then routes every
-                real email into structured categories—Work, Finance, Travel,
-                Purchases, Security, and Personal—without a single manual rule.
+                real message into Work, Finance, Travel, Purchases, Security,
+                and Personal with zero manual rules.
               </p>
 
-              <div className="mt-7 flex flex-wrap items-center gap-3">
+              <div className="mt-8 flex flex-wrap items-center gap-3">
                 <Link
                   href="/inbox"
-                  className="inline-flex items-center gap-2 rounded-lg bg-[#0f766e] px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-[#115e59]"
+                  className="bg-accent hover:bg-accent-hover inline-flex h-11 items-center gap-2 rounded-lg px-5 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98]"
                 >
                   <span>Open Inbox</span>
-                  <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                  <ArrowRight
+                    className="h-4 w-4"
+                    strokeWidth={1.5}
+                    aria-hidden="true"
+                  />
                 </Link>
                 <Link
                   href="/login"
-                  className="inline-flex items-center rounded-lg border border-stone-200 bg-white px-4 py-2.5 text-sm font-medium text-zinc-800 transition-colors hover:border-stone-300 hover:bg-stone-100/70"
+                  className="border-hairline-strong bg-card text-ink hover:bg-raised/60 inline-flex h-11 items-center rounded-lg border px-5 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
                 >
-                  Sign in to workspace
+                  Sign in
                 </Link>
               </div>
 
-              <div className="mt-8 border-t border-stone-200 pt-6">
-                <p className="font-mono text-[11px] font-medium tracking-wider text-zinc-500 uppercase">
-                  Supported Classification Domains
+              <div className="border-hairline mt-10 border-t pt-6">
+                <p className="text-ink-muted text-xs font-medium">
+                  Ten routing categories
                 </p>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {TAXONOMY_DOMAINS.map((domain) => (
-                    <CategoryBadge key={domain} category={domain} size="sm" />
-                  ))}
-                </div>
+                <p className="text-ink-secondary mt-2 font-mono text-xs leading-relaxed">
+                  {TAXONOMY_DOMAINS.join(" · ")}
+                </p>
               </div>
             </div>
 
             <div className="lg:col-span-7">
-              <div className="overflow-hidden rounded-xl border border-stone-200 bg-white">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/70 px-4 py-3 sm:px-5">
-                  <div className="flex items-center gap-2.5">
-                    <span className="text-xs font-semibold tracking-tight text-zinc-900">
-                      Classification Stream
+              <div className="border-hairline bg-card overflow-hidden rounded-xl border">
+                <div className="border-hairline bg-sidebar/60 flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
+                  <div className="flex items-center gap-3">
+                    <span className="text-ink text-sm font-medium">
+                      Classification stream
                     </span>
-                    <PreviewBadge label="Sample Preview" />
+                    <PreviewBadge label="Sample preview" />
                   </div>
-                  <span className="font-mono text-[11px] text-zinc-500">
-                    Spam Gate → Parent / Subcategory
+                  <span className="text-ink-muted font-mono text-xs tabular-nums">
+                    6 routed · 1 blocked
                   </span>
                 </div>
 
-                <div className="divide-y divide-stone-200">
+                <div className="divide-hairline divide-y">
                   {CLASSIFICATION_SAMPLES.map((item) => (
                     <div
                       key={item.id}
-                      className={`flex flex-col gap-2.5 px-4 py-3.5 transition-colors sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-5 ${
+                      className={`flex flex-col gap-3 px-5 py-3 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] sm:flex-row sm:items-center sm:justify-between sm:gap-4 ${
                         item.quarantined
-                          ? "bg-red-50/30 hover:bg-red-50/50"
-                          : "hover:bg-stone-50/80"
+                          ? "bg-raised/40 hover:bg-raised/70"
+                          : "hover:bg-raised/40"
                       }`}
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
-                          <span className="truncate font-mono text-xs text-zinc-500">
+                          <span className="text-ink-secondary truncate font-mono text-xs">
                             {item.sender}
                           </span>
-                          <span className="text-stone-300" aria-hidden="true">
+                          <span className="text-ink-muted" aria-hidden="true">
                             ·
                           </span>
-                          <span className="shrink-0 font-mono text-[11px] text-zinc-400 tabular-nums">
+                          <span className="text-ink-muted shrink-0 font-mono text-xs tabular-nums">
                             {item.receivedAt}
                           </span>
+                          {item.quarantined ? (
+                            <>
+                              <span
+                                className="text-ink-muted"
+                                aria-hidden="true"
+                              >
+                                ·
+                              </span>
+                              <span className="text-negative shrink-0 font-mono text-xs font-medium">
+                                Quarantined
+                              </span>
+                            </>
+                          ) : null}
                         </div>
                         <p
-                          className={`mt-0.5 truncate text-sm font-medium ${
-                            item.quarantined
-                              ? "text-zinc-500 line-through decoration-red-300"
-                              : "text-zinc-900"
+                          className={`mt-1 truncate text-sm font-medium ${
+                            item.quarantined ? "text-ink-muted" : "text-ink"
                           }`}
                         >
                           {item.subject}
@@ -255,13 +253,15 @@ export default function HomePage() {
                   ))}
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-200 bg-stone-50/50 px-4 py-2.5 text-xs text-zinc-500 sm:px-5">
-                  <span>6 messages classified automatically</span>
+                <div className="border-hairline bg-sidebar/40 text-ink-muted flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3 text-xs">
+                  <span className="tabular-nums">
+                    6 messages classified automatically
+                  </span>
                   <Link
                     href="/inbox"
-                    className="font-medium text-[#0f766e] transition-colors hover:text-[#115e59]"
+                    className="text-accent hover:text-accent-hover font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   >
-                    Inspect live demo inbox →
+                    Inspect demo inbox →
                   </Link>
                 </div>
               </div>
@@ -269,73 +269,56 @@ export default function HomePage() {
           </div>
         </section>
 
-        <section className="border-t border-stone-200 bg-white/60 py-14 sm:py-16">
+        <section className="border-hairline bg-card/70 border-t py-16">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-            <div className="max-w-2xl">
-              <p className="font-mono text-[11px] font-medium tracking-wider text-[#0f766e] uppercase">
-                Built for focused triage
-              </p>
-              <h2 className="mt-2 text-2xl font-semibold tracking-tight text-zinc-900">
-                Clarity across every layer of your inbox
-              </h2>
-            </div>
+            <h2 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em] sm:text-3xl">
+              How Mailox routes your mail
+            </h2>
 
-            <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-3">
-              {HIGHLIGHTS.map((highlight) => {
-                const Icon = highlight.icon;
-                return (
-                  <article
-                    key={highlight.title}
-                    className="rounded-xl border border-stone-200 bg-white p-6"
-                  >
-                    <div className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-stone-50 text-[#0f766e]">
-                      <Icon className="h-4 w-4" aria-hidden="true" />
-                    </div>
-                    <h3 className="mt-4 text-base font-semibold tracking-tight text-zinc-900">
-                      {highlight.title}
-                    </h3>
-                    <p className="mt-2 text-sm leading-relaxed text-zinc-600">
-                      {highlight.description}
-                    </p>
-                  </article>
-                );
-              })}
+            <div className="border-hairline md:divide-hairline mt-8 grid grid-cols-1 gap-8 border-t pt-8 md:grid-cols-3 md:gap-0 md:divide-x">
+              {HIGHLIGHTS.map((highlight) => (
+                <article
+                  key={highlight.title}
+                  className="md:px-8 md:first:pl-0 md:last:pr-0"
+                >
+                  <span className="text-accent font-mono text-xs font-medium tabular-nums">
+                    {highlight.index}
+                  </span>
+                  <h3 className="text-ink mt-3 text-base font-medium">
+                    {highlight.title}
+                  </h3>
+                  <p className="text-ink-secondary mt-2 text-sm leading-relaxed">
+                    {highlight.description}
+                  </p>
+                </article>
+              ))}
             </div>
           </div>
         </section>
       </main>
 
-      <footer className="border-t border-stone-200 bg-stone-50">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 py-6 sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <div className="flex items-center gap-3">
+      <footer className="border-hairline bg-paper border-t py-6">
+        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
+          <div className="flex flex-wrap items-center gap-3">
             <BrandLogo size="sm" />
-            <span className="text-stone-300" aria-hidden="true">
-              /
-            </span>
-            <span className="text-xs text-zinc-500">
-              AI Email Classification Workspace
+            <span className="text-ink-muted text-xs">
+              Automated email triage
             </span>
           </div>
 
-          <div className="flex items-center gap-5 text-xs font-medium text-zinc-600">
+          <div className="text-ink-secondary flex items-center gap-6 text-xs font-medium">
             <Link
               href="/login"
-              className="transition-colors hover:text-zinc-900"
+              className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
             >
               Sign in
             </Link>
             <Link
               href="/inbox"
-              className="transition-colors hover:text-zinc-900"
+              className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
             >
               Inbox
             </Link>
-            <a
-              href="/api/health"
-              className="font-mono transition-colors hover:text-zinc-900"
-            >
-              /api/health
-            </a>
           </div>
         </div>
       </footer>
