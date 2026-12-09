@@ -5,18 +5,52 @@
       - curl
       - jq
       - policycoreutils-python-utils
+      - python3
+      - util-linux
     state: present
+
+- name: Check if python39-oci-sdk is installed or available in DNF repositories
+  ansible.builtin.command: dnf list python39-oci-sdk
+  register: dnf_python39_oci_sdk
+  failed_when: false
+  changed_when: false
+
+- name: Install python39-oci-sdk when available
+  ansible.builtin.dnf:
+    name: python39-oci-sdk
+    state: present
+  when: dnf_python39_oci_sdk.rc == 0
+
+- name: Check fallback python3-oci-sdk package when python39-oci-sdk is unavailable
+  ansible.builtin.command: dnf list python3-oci-sdk
+  register: dnf_python3_oci_sdk
+  failed_when: false
+  changed_when: false
+  when: dnf_python39_oci_sdk.rc != 0
+
+- name: Install fallback python3-oci-sdk package when available
+  ansible.builtin.dnf:
+    name: python3-oci-sdk
+    state: present
+  when:
+    - dnf_python39_oci_sdk.rc != 0
+    - (dnf_python3_oci_sdk.rc | default(1)) == 0
+
+- name: Verify OCI Python SDK is importable
+  ansible.builtin.command: python3 -c "import oci"
+  register: oci_sdk_import_check
+  changed_when: false
 
 - name: Ensure mailox service user exists
   ansible.builtin.user:
-    name: mailox
-    home: /home/mailox
+    name: "{{ mailox_user }}"
+    home: "/home/{{ mailox_user }}"
     shell: /bin/bash
     create_home: true
     state: present
 
 - name: Check if mailox has an entry in /etc/subuid
-  ansible.builtin.command: grep -Eq '^mailox:' /etc/subuid
+  ansible.builtin.command: "grep -Eq '^{{ mailox_user }}:' /etc/subuid"
   register: mailox_subuid
   failed_when: false
   changed_when: false
@@ -25,13 +59,13 @@
   ansible.builtin.shell: |
     set -euo pipefail
     start="$(awk -F: 'BEGIN{m=100000} /^[a-zA-Z0-9_.-]+:[0-9]+:[0-9]+$/ {e=$2+$3; if(e>m) m=e} END{print m}' /etc/subuid)"
-    usermod --add-subuids "${start}-$((start + 65535))" mailox
+    usermod --add-subuids "${start}-$((start + 65535))" "{{ mailox_user }}"
   args:
     executable: /bin/bash
   when: mailox_subuid.rc != 0
 
 - name: Check if mailox has an entry in /etc/subgid
-  ansible.builtin.command: grep -Eq '^mailox:' /etc/subgid
+  ansible.builtin.command: "grep -Eq '^{{ mailox_user }}:' /etc/subgid"
   register: mailox_subgid
   failed_when: false
   changed_when: false
@@ -40,18 +74,18 @@
   ansible.builtin.shell: |
     set -euo pipefail
     start="$(awk -F: 'BEGIN{m=100000} /^[a-zA-Z0-9_.-]+:[0-9]+:[0-9]+$/ {e=$2+$3; if(e>m) m=e} END{print m}' /etc/subgid)"
-    usermod --add-subgids "${start}-$((start + 65535))" mailox
+    usermod --add-subgids "${start}-$((start + 65535))" "{{ mailox_user }}"
   args:
     executable: /bin/bash
   when: mailox_subgid.rc != 0
 
 - name: Check systemd lingering for mailox
   ansible.builtin.stat:
-    path: /var/lib/systemd/linger/mailox
+    path: "/var/lib/systemd/linger/{{ mailox_user }}"
   register: mailox_linger
 
 - name: Enable systemd lingering for mailox
-  ansible.builtin.command: loginctl enable-linger mailox
+  ansible.builtin.command: "loginctl enable-linger {{ mailox_user }}"
   when: not mailox_linger.stat.exists
 
 - name: Check whether firewalld is active

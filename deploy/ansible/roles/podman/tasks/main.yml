@@ -7,106 +7,65 @@
 - name: Lookup mailox user entry
   ansible.builtin.getent:
     database: passwd
-    key: mailox
+    key: "{{ mailox_user }}"
 
 - name: Set mailox UID fact
   ansible.builtin.set_fact:
-    mailox_uid: "{{ ansible_facts.getent_passwd['mailox'][1] }}"
+    mailox_uid: "{{ ansible_facts.getent_passwd[mailox_user][1] }}"
 
-- name: Ensure Podman and Mailox user directories exist
+- name: Ensure Podman and user systemd directories exist for mailox
   ansible.builtin.file:
     path: "{{ item.path }}"
     state: directory
-    owner: mailox
-    group: mailox
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
     mode: "{{ item.mode }}"
   loop:
-    - { path: /home/mailox/.config, mode: '0755' }
-    - { path: /home/mailox/.config/containers, mode: '0755' }
-    - { path: /home/mailox/.config/containers/systemd, mode: '0755' }
-    - { path: /home/mailox/.config/mailox, mode: '0700' }
-    - { path: /home/mailox/.config/systemd, mode: '0755' }
-    - { path: /home/mailox/.config/systemd/user, mode: '0755' }
-    - { path: /home/mailox/.config/systemd/user/podman-auto-update.timer.d, mode: '0755' }
-    - { path: /home/mailox/.config/systemd/user/podman-auto-update.service.d, mode: '0755' }
-    - { path: /home/mailox/.local, mode: '0755' }
-    - { path: /home/mailox/.local/share, mode: '0755' }
-    - { path: /home/mailox/.local/share/mailox, mode: '0755' }
-    - { path: /home/mailox/bin, mode: '0755' }
-
-- name: Copy podman-auto-update.timer systemd drop-in
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../systemd/podman-auto-update-timer.conf"
-    dest: /home/mailox/.config/systemd/user/podman-auto-update.timer.d/override.conf
-    owner: mailox
-    group: mailox
-    mode: '0644'
-  register: timer_dropin
-
-- name: Copy podman-auto-update.service systemd drop-in
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../systemd/podman-auto-update-service.conf"
-    dest: /home/mailox/.config/systemd/user/podman-auto-update.service.d/override.conf
-    owner: mailox
-    group: mailox
-    mode: '0644'
-  register: service_dropin
+    - { path: "/home/{{ mailox_user }}/.config", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.config/containers", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.config/containers/systemd", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.config/systemd", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.config/systemd/user", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.local", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.local/share", mode: "0755" }
+    - { path: "/home/{{ mailox_user }}/.local/share/mailox", mode: "0755" }
 
 - name: Ensure user systemd manager is running for mailox
   ansible.builtin.systemd:
     name: "user@{{ mailox_uid }}.service"
     state: started
 
-- name: Reload user systemd daemon for mailox
+- name: Disable legacy podman-auto-update.timer if present
   ansible.builtin.command: >
-    runuser -u mailox -- env
+    runuser -u {{ mailox_user }} -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user disable --now podman-auto-update.timer
+  args:
+    chdir: "/home/{{ mailox_user }}"
+  failed_when: false
+  changed_when: false
+
+- name: Remove legacy single-web Quadlet, drop-ins, and scripts
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - "/home/{{ mailox_user }}/.config/containers/systemd/mailox-web.container"
+    - "/home/{{ mailox_user }}/.config/systemd/user/podman-auto-update.timer.d/override.conf"
+    - "/home/{{ mailox_user }}/.config/systemd/user/podman-auto-update.service.d/override.conf"
+    - "/home/{{ mailox_user }}/bin/deploy-web.sh"
+    - "/home/{{ mailox_user }}/bin/verify-web.sh"
+    - "/home/{{ mailox_user }}/bin/rollback-web.sh"
+    - "/home/{{ mailox_user }}/.config/mailox/mailox-web.env"
+  register: legacy_cleanup
+
+- name: Reload mailox user systemd daemon after legacy cleanup
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
     XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
     systemctl --user daemon-reload
   args:
-    chdir: /home/mailox
-  when: timer_dropin.changed or service_dropin.changed
-
-- name: Check if podman-auto-update.timer is enabled for mailox
-  ansible.builtin.command: >
-    runuser -u mailox -- env
-    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
-    systemctl --user is-enabled podman-auto-update.timer
-  args:
-    chdir: /home/mailox
-  register: podman_auto_update_enabled
-  failed_when: false
-  changed_when: false
-
-- name: Check if podman-auto-update.timer is active for mailox
-  ansible.builtin.command: >
-    runuser -u mailox -- env
-    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
-    systemctl --user is-active podman-auto-update.timer
-  args:
-    chdir: /home/mailox
-  register: podman_auto_update_active
-  failed_when: false
-  changed_when: false
-
-- name: Enable and start podman-auto-update.timer for mailox
-  ansible.builtin.command: >
-    runuser -u mailox -- env
-    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
-    systemctl --user enable --now podman-auto-update.timer
-  args:
-    chdir: /home/mailox
-  when: podman_auto_update_enabled.rc != 0 or podman_auto_update_active.rc != 0
-
-- name: Restart podman-auto-update.timer for mailox
-  ansible.builtin.command: >
-    runuser -u mailox -- env
-    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
-    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
-    systemctl --user restart podman-auto-update.timer
-  args:
-    chdir: /home/mailox
-  when: timer_dropin.changed and podman_auto_update_active.rc == 0
+    chdir: "/home/{{ mailox_user }}"
+  when: legacy_cleanup.changed

@@ -1,0 +1,10 @@
+---
+- name: Deploy Mailox full stack to VPS
+  hosts: vps
+  become: true
+  vars:
+    mailox_deploy_run: true
+  roles:
+    - podman
+    - caddy
+    - mailox

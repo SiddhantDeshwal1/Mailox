@@ -1,0 +1,33 @@
+[Unit]
+Description=Mailox PostgreSQL Database
+After=network-online.target mailox-net-network.service
+Wants=network-online.target mailox-net-network.service
+
+[Container]
+ContainerName=mailox-postgres
+Image={{ mailox_postgres_image | default('docker.io/library/postgres:16-alpine') }}
+Network=mailox-net.network
+Volume=mailox-postgres-data:/var/lib/postgresql/data:Z
+EnvironmentFile={{ mailox_env_dir | default('/opt/mailox/env') }}/oci-vault.env
+EnvironmentFile=%t/mailox-pg/postgres.env
+HealthCmd=sh -c 'pg_isready -U "$${POSTGRES_USER:-mailox}" -d "$${POSTGRES_DB:-mailox}"'
+HealthInterval=10s
+HealthTimeout=5s
+HealthRetries=6
+HealthStartPeriod=10s
+Notify=healthy
+Label=app.mailox.service=mailox-postgres
+
+[Service]
+EnvironmentFile=-{{ mailox_env_dir | default('/opt/mailox/env') }}/oci-vault.env
+ExecStartPre=/bin/rm -rf %t/mailox-pg
+ExecStartPre=/usr/bin/install -d -m 0700 %t/mailox-pg
+ExecStartPre=/opt/mailox/bin/fetch-oci-secrets.py --target postgres --write-dir %t/mailox-pg
+ExecStartPost=/bin/rm -rf %t/mailox-pg
+MemoryMax={{ mailox_postgres_memory_max | default('512M') }}
+Restart=always
+RestartSec=5s
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,6 @@
+[Unit]
+Description=Mailox isolated bridge network
+
+[Network]
+NetworkName=mailox-net
+Driver=bridge

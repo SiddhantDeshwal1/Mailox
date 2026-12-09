@@ -1,8 +1,19 @@
 www.mailox.me {
-    redir https://mailox.me{uri} permanent
+	redir https://mailox.me{uri} permanent
 }
 
 mailox.me {
-    encode zstd gzip
-    reverse_proxy 127.0.0.1:3002
+	encode zstd gzip
+
+	handle /healthz {
+		reverse_proxy 127.0.0.1:8200
+	}
+
+	handle /api/v1/* {
+		reverse_proxy 127.0.0.1:8200
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3002
+	}
 }

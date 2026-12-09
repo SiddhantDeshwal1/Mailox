@@ -1,0 +1,163 @@
+services:
+  mailox-postgres:
+    image: postgres:16-alpine
+    container_name: mailox-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-mailox}
+      POSTGRES_USER: ${POSTGRES_USER:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
+    volumes:
+      - mailox-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-mailox} -d $${POSTGRES_DB:-mailox}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 5s
+    networks:
+      - mailox-network
+
+  mailox-db-migrate:
+    build:
+      context: ./services/mailox-db
+      dockerfile: Dockerfile
+    image: ghcr.io/siddhantdeshwal1/mailox-db-migrate:${MAILOX_IMAGE_TAG:-local}
+    container_name: mailox-db-migrate
+    depends_on:
+      mailox-postgres:
+        condition: service_healthy
+    environment:
+      POSTGRES_HOST: mailox-postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-mailox}
+      POSTGRES_USER: ${POSTGRES_USER:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:-mailox-local-dev}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      OWNER_EMAIL: ${OWNER_EMAIL:-owner@mailox.me}
+      OWNER_PASSWORD_HASH: ${OWNER_PASSWORD_HASH:-}
+      OWNER_DISPLAY_NAME: ${OWNER_DISPLAY_NAME:-Mailox Owner}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        python /app/main.py migrate &&
+        if [ -n "$$OWNER_PASSWORD_HASH" ]; then
+          python /app/main.py seed-owner;
+        fi
+    restart: "no"
+    networks:
+      - mailox-network
+
+  mailox-backend:
+    build:
+      context: ./services/mailox-backend
+      dockerfile: Dockerfile
+    image: ghcr.io/siddhantdeshwal1/mailox-backend:${MAILOX_IMAGE_TAG:-local}
+    container_name: mailox-backend
+    restart: unless-stopped
+    depends_on:
+      mailox-postgres:
+        condition: service_healthy
+      mailox-db-migrate:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8200:8000"
+    environment:
+      POSTGRES_HOST: mailox-postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-mailox}
+      POSTGRES_USER: ${POSTGRES_USER:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:-mailox-local-dev}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me-in-production}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:3002}
+      RESEND_ENABLED: ${RESEND_ENABLED:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-Mailox <no-reply@mailox.me>}
+      RESEND_WELCOME_FROM_EMAIL: ${RESEND_WELCOME_FROM_EMAIL:-Mailox <welcome-no-reply@mailox.me>}
+      GOOGLE_OAUTH_ENABLED: ${GOOGLE_OAUTH_ENABLED:-false}
+      GITHUB_OAUTH_ENABLED: ${GITHUB_OAUTH_ENABLED:-false}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - mailox-network
+
+  mailox-outbox-worker:
+    image: ghcr.io/siddhantdeshwal1/mailox-backend:${MAILOX_IMAGE_TAG:-local}
+    container_name: mailox-outbox-worker
+    restart: unless-stopped
+    depends_on:
+      mailox-postgres:
+        condition: service_healthy
+      mailox-db-migrate:
+        condition: service_completed_successfully
+    command: ["python", "-m", "app.auth.worker"]
+    environment:
+      POSTGRES_HOST: mailox-postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-mailox}
+      POSTGRES_USER: ${POSTGRES_USER:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:-mailox-local-dev}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me-in-production}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:3002}
+      RESEND_ENABLED: ${RESEND_ENABLED:-false}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-Mailox <no-reply@mailox.me>}
+      RESEND_WELCOME_FROM_EMAIL: ${RESEND_WELCOME_FROM_EMAIL:-Mailox <welcome-no-reply@mailox.me>}
+    networks:
+      - mailox-network
+
+  mailox-web:
+    build:
+      context: ./services/mailox-web
+      dockerfile: Dockerfile
+    image: ghcr.io/siddhantdeshwal1/mailox-web:${MAILOX_IMAGE_TAG:-local}
+    container_name: mailox-web
+    restart: unless-stopped
+    depends_on:
+      mailox-backend:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:3002:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      HOSTNAME: 0.0.0.0
+      BACKEND_INTERNAL_URL: http://mailox-backend:8000
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - mailox-network
+
+networks:
+  mailox-network:
+    name: mailox-network
+    driver: bridge
+
+volumes:
+  mailox-postgres-data:

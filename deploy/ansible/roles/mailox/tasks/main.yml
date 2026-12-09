@@ -1,0 +1,170 @@
+---
+- name: Lookup mailox user entry
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ mailox_user }}"
+
+- name: Set mailox UID fact
+  ansible.builtin.set_fact:
+    mailox_uid: "{{ ansible_facts.getent_passwd[mailox_user][1] }}"
+
+- name: Ensure /opt/mailox directories exist
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: "{{ mailox_opt_dir }}", mode: "0755" }
+    - { path: "{{ mailox_bin_dir }}", mode: "0755" }
+    - { path: "{{ mailox_config_dir }}", mode: "0755" }
+    - { path: "{{ mailox_env_dir }}", mode: "0750" }
+    - { path: "{{ mailox_releases_dir }}", mode: "0755" }
+
+- name: Install authentication and OCI secret helper scripts to /opt/mailox/bin
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../scripts/authentication/{{ item }}"
+    dest: "{{ mailox_bin_dir }}/{{ item }}"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0755"
+  loop:
+    - fetch-oci-secrets.py
+    - validate-secret-names.py
+
+- name: Install deployment scripts to /opt/mailox/bin
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../scripts/deployment/{{ item }}"
+    dest: "{{ mailox_bin_dir }}/{{ item }}"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0755"
+  loop:
+    - pull-deploy.sh
+    - deploy.sh
+    - healthcheck.sh
+
+- name: Install OCI secrets manifest to /opt/mailox/config
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/config/oci-secrets.json"
+    dest: "{{ mailox_config_dir }}/oci-secrets.json"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0644"
+
+- name: Render non-secret Mailox production env file
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/prod.env.j2"
+    dest: "{{ mailox_env_dir }}/prod.env"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0640"
+
+- name: Render OCI Vault configuration env file
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/oci-vault.env.j2"
+    dest: "{{ mailox_env_dir }}/oci-vault.env"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0640"
+
+- name: Deploy mailox-net Quadlet network unit
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../quadlet/mailox-net.network"
+    dest: "/home/{{ mailox_user }}/.config/containers/systemd/mailox-net.network"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0644"
+  register: quadlet_network_unit
+
+- name: Deploy mailox-postgres Quadlet container unit
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/../quadlet/mailox-postgres.container.j2"
+    dest: "/home/{{ mailox_user }}/.config/containers/systemd/mailox-postgres.container"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0644"
+  register: quadlet_postgres_unit
+
+- name: Deploy mailox-auto-deploy systemd user service
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/mailox-auto-deploy.service.j2"
+    dest: "/home/{{ mailox_user }}/.config/systemd/user/mailox-auto-deploy.service"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0644"
+  register: auto_deploy_service
+
+- name: Deploy mailox-auto-deploy systemd user timer
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/mailox-auto-deploy.timer.j2"
+    dest: "/home/{{ mailox_user }}/.config/systemd/user/mailox-auto-deploy.timer"
+    owner: "{{ mailox_user }}"
+    group: "{{ mailox_group }}"
+    mode: "0644"
+  register: auto_deploy_timer
+
+- name: Configure GHCR registry credentials for mailox when provided
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    HOME=/home/{{ mailox_user }}
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    podman login ghcr.io -u {{ ghcr_username | quote }} --password-stdin
+  args:
+    chdir: "/home/{{ mailox_user }}"
+    stdin: "{{ ghcr_token }}"
+  when:
+    - ghcr_username is defined
+    - ghcr_token is defined
+    - (ghcr_username | string | length) > 0
+    - (ghcr_token | string | length) > 0
+  no_log: true
+  changed_when: false
+
+- name: Reload mailox user systemd units when units changed
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user daemon-reload
+  args:
+    chdir: "/home/{{ mailox_user }}"
+  when: >
+    quadlet_network_unit.changed
+    or quadlet_postgres_unit.changed
+    or auto_deploy_service.changed
+    or auto_deploy_timer.changed
+
+- name: Ensure mailox-auto-deploy.timer is enabled and started
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user enable --now mailox-auto-deploy.timer
+  args:
+    chdir: "/home/{{ mailox_user }}"
+  changed_when: false
+
+- name: Restart mailox-auto-deploy.timer if timer unit changed
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    systemctl --user restart mailox-auto-deploy.timer
+  args:
+    chdir: "/home/{{ mailox_user }}"
+  when: auto_deploy_timer.changed
+
+- name: Run full Mailox multi-service deploy via /opt/mailox/bin/deploy.sh
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    HOME=/home/{{ mailox_user }}
+    XDG_RUNTIME_DIR=/run/user/{{ mailox_uid }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ mailox_uid }}/bus
+    SKIP_PUBLIC={{ skip_public | default('0', true) | quote }}
+    {{ mailox_bin_dir }}/deploy.sh
+  args:
+    chdir: "/home/{{ mailox_user }}"
+  when: mailox_deploy_run | default(false) | bool

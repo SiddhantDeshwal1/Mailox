@@ -1,0 +1,12 @@
+---
+# Copy this file to `deploy/ansible/group_vars/all/vault.yml` and encrypt with `ansible-vault encrypt`.
+# Never commit unencrypted vault files or real secrets to git.
+#
+# All application runtime secrets (e.g., alpha-home-01-mailox-postgres-password,
+# alpha-home-01-mailox-session-secret, alpha-home-01-mailox-resend-api-key)
+# are fetched at runtime from OCI Vault via /opt/mailox/bin/fetch-oci-secrets.py.
+
+vault_oci_compartment_ocid: "ocid1.compartment.oc1..replace-with-compartment-ocid"
+vault_oci_vault_ocid: "ocid1.vault.oc1.ap-mumbai-1..replace-with-vault-ocid"
+vault_ghcr_username: "replace-with-github-username"
+vault_ghcr_token: "replace-with-ghcr-read-packages-token"

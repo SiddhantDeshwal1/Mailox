@@ -1,0 +1,13 @@
+[Unit]
+Description=Mailox Multi-Service Pull & Deploy
+After=network-online.target mailox-postgres.service
+Wants=network-online.target mailox-postgres.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/home/{{ mailox_user }}
+Environment=XDG_RUNTIME_DIR=%t
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
+ExecStart={{ mailox_bin_dir }}/pull-deploy.sh
+StandardOutput=journal
+StandardError=journal

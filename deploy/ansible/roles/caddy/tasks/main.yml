@@ -10,7 +10,7 @@
     state: directory
     owner: root
     group: root
-    mode: '0755'
+    mode: "0755"
 
 - name: Check SELinux httpd_can_network_connect boolean
   ansible.builtin.command: getsebool httpd_can_network_connect
@@ -36,20 +36,20 @@
     create: true
     owner: root
     group: root
-    mode: '0644'
+    mode: "0644"
     marker: "# {mark} MAILOX MANAGED CONF.D IMPORT"
     block: |
       import /etc/caddy/conf.d/*.caddy
   when: caddy_import_present.rc != 0
   register: caddyfile_import
 
-- name: Deploy Mailox Caddy virtual host configuration
-  ansible.builtin.copy:
-    src: "{{ playbook_dir }}/../caddy/mailox.caddy"
+- name: Deploy Mailox same-origin Caddy virtual host configuration
+  ansible.builtin.template:
+    src: "{{ playbook_dir }}/templates/mailox.caddy.j2"
     dest: /etc/caddy/conf.d/mailox.caddy
     owner: root
     group: root
-    mode: '0644'
+    mode: "0644"
   register: mailox_caddy_copy
 
 - name: Validate Caddy configuration before applying changes

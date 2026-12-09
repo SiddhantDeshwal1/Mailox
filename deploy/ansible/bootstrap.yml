@@ -3,11 +3,9 @@
   hosts: vps
   become: true
   vars:
-    mailox_web_deploy: false
-    ghcr_username: "{{ lookup('env', 'GHCR_USERNAME') | default('', true) }}"
-    ghcr_token: "{{ lookup('env', 'GHCR_TOKEN') | default('', true) }}"
+    mailox_deploy_run: false
   roles:
     - common
     - podman
     - caddy
-    - mailox-web
+    - mailox

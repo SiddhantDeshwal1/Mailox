@@ -1,0 +1,19 @@
+www.{{ mailox_domain }} {
+	redir https://{{ mailox_domain }}{uri} permanent
+}
+
+{{ mailox_domain }} {
+	encode zstd gzip
+
+	handle /healthz {
+		reverse_proxy 127.0.0.1:{{ mailox_backend_host_port }}
+	}
+
+	handle /api/v1/* {
+		reverse_proxy 127.0.0.1:{{ mailox_backend_host_port }}
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:{{ mailox_web_host_port }}
+	}
+}
