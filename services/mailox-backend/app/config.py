@@ -145,11 +145,17 @@ class Settings:
         base_api = self.public_api_url.rstrip("/")
         if provider == "google":
             if intent == "link":
-                return self.google_link_redirect_uri or f"{base_api}/api/v1/auth/oauth/google/link/callback"
+                return (
+                    self.google_link_redirect_uri
+                    or f"{base_api}/api/v1/auth/oauth/google/link/callback"
+                )
             return self.google_redirect_uri or f"{base_api}/api/v1/auth/oauth/google/callback"
         if provider == "github":
             if intent == "link":
-                return self.github_link_redirect_uri or f"{base_api}/api/v1/auth/oauth/github/link/callback"
+                return (
+                    self.github_link_redirect_uri
+                    or f"{base_api}/api/v1/auth/oauth/github/link/callback"
+                )
             return self.github_redirect_uri or f"{base_api}/api/v1/auth/oauth/github/callback"
         raise ValueError(f"Unsupported OAuth provider: {provider}")
 
@@ -157,7 +163,9 @@ class Settings:
 def load_settings(env: dict[str, str] | None = None) -> Settings:
     """Load settings from the provided mapping or process environment."""
     source = os.environ if env is None else env
-    app_env = source.get("APP_ENV", source.get("ENVIRONMENT", "development")).strip() or "development"
+    app_env = (
+        source.get("APP_ENV", source.get("ENVIRONMENT", "development")).strip() or "development"
+    )
     is_prod = app_env.lower() in {"production", "prod"}
 
     public_web_url = source.get("PUBLIC_WEB_URL", "http://localhost:3000").strip().rstrip("/")
@@ -176,7 +184,9 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         jwt_algorithm="HS256",
         jwt_issuer=source.get("JWT_ISSUER", "mailox-backend").strip() or "mailox-backend",
         jwt_audience=source.get("JWT_AUDIENCE", "mailox-web").strip() or "mailox-web",
-        access_token_ttl_seconds=_parse_int(source.get("ACCESS_TOKEN_TTL_SECONDS"), 900, minimum=60),
+        access_token_ttl_seconds=_parse_int(
+            source.get("ACCESS_TOKEN_TTL_SECONDS"), 900, minimum=60
+        ),
         refresh_token_ttl_days=_parse_int(source.get("REFRESH_TOKEN_TTL_DAYS"), 30, minimum=1),
         otp_hmac_secret=source.get("OTP_HMAC_SECRET", "").strip(),
         public_web_url=public_web_url,
@@ -189,11 +199,15 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         login_lockout_minutes=_parse_int(source.get("LOGIN_LOCKOUT_MINUTES"), 15, minimum=1),
         otp_ttl_minutes=_parse_int(source.get("OTP_TTL_MINUTES"), 10, minimum=1),
         otp_max_attempts=_parse_int(source.get("OTP_MAX_ATTEMPTS"), 5, minimum=1),
-        otp_resend_cooldown_seconds=_parse_int(source.get("OTP_RESEND_COOLDOWN_SECONDS"), 60, minimum=1),
+        otp_resend_cooldown_seconds=_parse_int(
+            source.get("OTP_RESEND_COOLDOWN_SECONDS"), 60, minimum=1
+        ),
         otp_daily_email_cap=_parse_int(source.get("OTP_DAILY_EMAIL_CAP"), 10, minimum=1),
         otp_daily_ip_cap=_parse_int(source.get("OTP_DAILY_IP_CAP"), 25, minimum=1),
         oauth_state_ttl_seconds=_parse_int(source.get("OAUTH_STATE_TTL_SECONDS"), 600, minimum=60),
-        exchange_code_ttl_seconds=_parse_int(source.get("EXCHANGE_CODE_TTL_SECONDS"), 60, minimum=10),
+        exchange_code_ttl_seconds=_parse_int(
+            source.get("EXCHANGE_CODE_TTL_SECONDS"), 60, minimum=10
+        ),
         resend_enabled=_parse_bool(source.get("RESEND_ENABLED"), default=False),
         resend_api_key=source.get("RESEND_API_KEY", "").strip(),
         resend_base_url=source.get("RESEND_BASE_URL", "https://api.resend.com").strip().rstrip("/"),
@@ -214,12 +228,18 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         github_client_secret=source.get("GITHUB_CLIENT_SECRET", "").strip(),
         github_redirect_uri=source.get("GITHUB_REDIRECT_URI", "").strip(),
         github_link_redirect_uri=source.get("GITHUB_LINK_REDIRECT_URI", "").strip(),
-        outbox_worker_poll_seconds=_parse_int(source.get("OUTBOX_WORKER_POLL_SECONDS"), 5, minimum=1),
+        outbox_worker_poll_seconds=_parse_int(
+            source.get("OUTBOX_WORKER_POLL_SECONDS"), 5, minimum=1
+        ),
         outbox_worker_batch_size=_parse_int(source.get("OUTBOX_WORKER_BATCH_SIZE"), 10, minimum=1),
         outbox_lease_seconds=_parse_int(source.get("OUTBOX_LEASE_SECONDS"), 60, minimum=5),
         outbox_max_attempts=_parse_int(source.get("OUTBOX_MAX_ATTEMPTS"), 5, minimum=1),
-        outbox_backoff_base_seconds=_parse_int(source.get("OUTBOX_BACKOFF_BASE_SECONDS"), 30, minimum=1),
-        outbox_backoff_max_seconds=_parse_int(source.get("OUTBOX_BACKOFF_MAX_SECONDS"), 3600, minimum=1),
+        outbox_backoff_base_seconds=_parse_int(
+            source.get("OUTBOX_BACKOFF_BASE_SECONDS"), 30, minimum=1
+        ),
+        outbox_backoff_max_seconds=_parse_int(
+            source.get("OUTBOX_BACKOFF_MAX_SECONDS"), 3600, minimum=1
+        ),
     )
 
 
@@ -230,40 +250,47 @@ def validate_runtime_settings(settings: Settings) -> None:
     if settings.db_pool_min_size > settings.db_pool_max_size:
         errors.append("DB_POOL_MIN_SIZE must be <= DB_POOL_MAX_SIZE")
 
-    if settings.is_production or settings.cookie_secure:
-        if not settings.public_web_url.startswith("https://"):
-            errors.append("PUBLIC_WEB_URL must use https:// when production or secure cookies are enabled")
+    if (
+        settings.is_production or settings.cookie_secure
+    ) and not settings.public_web_url.startswith("https://"):
+        errors.append(
+            "PUBLIC_WEB_URL must use https:// when production or secure cookies are enabled"
+        )
 
     if settings.is_production:
         if is_placeholder_secret(settings.database_url):
-            errors.append("DATABASE_URL must be configured with non-placeholder credentials in production")
+            errors.append(
+                "DATABASE_URL must be configured with non-placeholder credentials in production"
+            )
 
         if len(settings.jwt_secret) < 32 or is_placeholder_secret(settings.jwt_secret):
-            errors.append(
-                "JWT_SECRET must be at least 32 characters and must not contain placeholder values in production"
-            )
+            errors.append("JWT_SECRET must be >= 32 chars and non-placeholder in production")
 
         if settings.otp_hmac_secret and (
             len(settings.otp_hmac_secret) < 32 or is_placeholder_secret(settings.otp_hmac_secret)
         ):
-            errors.append(
-                "OTP_HMAC_SECRET must be at least 32 characters and non-placeholder when explicitly set in production"
-            )
+            errors.append("OTP_HMAC_SECRET must be >= 32 chars and non-placeholder in production")
 
     if settings.resend_enabled and is_placeholder_secret(settings.resend_api_key):
-        errors.append("RESEND_API_KEY must be a non-placeholder credential when RESEND_ENABLED=true")
+        errors.append(
+            "RESEND_API_KEY must be a non-placeholder credential when RESEND_ENABLED=true"
+        )
 
     if settings.google_oauth_enabled:
         if is_placeholder_secret(settings.google_client_id):
             errors.append("GOOGLE_CLIENT_ID must be non-placeholder when GOOGLE_OAUTH_ENABLED=true")
         if is_placeholder_secret(settings.google_client_secret):
-            errors.append("GOOGLE_CLIENT_SECRET must be non-placeholder when GOOGLE_OAUTH_ENABLED=true")
+            errors.append(
+                "GOOGLE_CLIENT_SECRET must be non-placeholder when GOOGLE_OAUTH_ENABLED=true"
+            )
 
     if settings.github_oauth_enabled:
         if is_placeholder_secret(settings.github_client_id):
             errors.append("GITHUB_CLIENT_ID must be non-placeholder when GITHUB_OAUTH_ENABLED=true")
         if is_placeholder_secret(settings.github_client_secret):
-            errors.append("GITHUB_CLIENT_SECRET must be non-placeholder when GITHUB_OAUTH_ENABLED=true")
+            errors.append(
+                "GITHUB_CLIENT_SECRET must be non-placeholder when GITHUB_OAUTH_ENABLED=true"
+            )
 
     if errors:
         raise ConfigValidationError("Invalid runtime configuration: " + "; ".join(errors))

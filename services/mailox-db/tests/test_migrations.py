@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any
 
 import main as mailox_db
 
@@ -58,33 +58,33 @@ def _strip_sql_comments_and_dollar_blocks(sql: str) -> str:
 class FakeCursor:
     """In-memory mock cursor recording executed SQL statements."""
 
-    def __init__(self, conn: "FakeConnection") -> None:
+    def __init__(self, conn: FakeConnection) -> None:
         self.conn = conn
         self._rows: list[tuple[Any, ...]] = []
 
-    def __enter__(self) -> "FakeCursor":
+    def __enter__(self) -> FakeCursor:
         return self
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
         return None
 
-    def execute(self, sql: str, params: Optional[tuple[Any, ...]] = None) -> None:
+    def execute(self, sql: str, params: tuple[Any, ...] | None = None) -> None:
         self.conn.executed.append((sql.strip(), params))
         self._rows = self.conn.handle_query(sql, params)
 
     def fetchall(self) -> list[tuple[Any, ...]]:
         return list(self._rows)
 
-    def fetchone(self) -> Optional[tuple[Any, ...]]:
+    def fetchone(self) -> tuple[Any, ...] | None:
         return self._rows[0] if self._rows else None
 
 
 class FakeConnection:
     """Stateful mock psycopg connection for migration and seed-owner tests."""
 
-    def __init__(self, fail_on_sql_substring: Optional[str] = None) -> None:
+    def __init__(self, fail_on_sql_substring: str | None = None) -> None:
         self.fail_on_sql_substring = fail_on_sql_substring
-        self.executed: list[tuple[str, Optional[tuple[Any, ...]]]] = []
+        self.executed: list[tuple[str, tuple[Any, ...] | None]] = []
         self.commits = 0
         self.rollbacks = 0
         self.closed = False
@@ -114,7 +114,7 @@ class FakeConnection:
     def close(self) -> None:
         self.closed = True
 
-    def handle_query(self, sql: str, params: Optional[tuple[Any, ...]]) -> list[tuple[Any, ...]]:
+    def handle_query(self, sql: str, params: tuple[Any, ...] | None) -> list[tuple[Any, ...]]:
         if self.fail_on_sql_substring and self.fail_on_sql_substring in sql:
             raise RuntimeError(f"Simulated SQL failure on: {self.fail_on_sql_substring}")
 
@@ -167,7 +167,9 @@ class FakeConnection:
             user = self.users.get(target)
             return [(user["id"],)] if user else []
 
-        if normalized.startswith("INSERT INTO users (email, display_name, is_active, email_verified_at)"):
+        if normalized.startswith(
+            "INSERT INTO users (email, display_name, is_active, email_verified_at)"
+        ):
             assert params is not None
             email, display_name = str(params[0]), str(params[1])
             user_id = f"user-{len(self.users) + 1}"
@@ -224,9 +226,7 @@ class MigrationFilesTests(unittest.TestCase):
             )
 
     def test_schema_contract_contents(self) -> None:
-        sql_by_name = {
-            m.version: m.sql for m in mailox_db.discover_migrations(MIGRATIONS_DIR)
-        }
+        sql_by_name = {m.version: m.sql for m in mailox_db.discover_migrations(MIGRATIONS_DIR)}
 
         m1 = sql_by_name["0001_initial_auth_schema.sql"]
         for required in (
@@ -316,7 +316,9 @@ class MigrationRunnerTests(unittest.TestCase):
 
             # Tamper with an already-applied migration.
             target = tmp_migrations / "0001_initial_auth_schema.sql"
-            target.write_text(target.read_text(encoding="utf-8") + "\n-- tampered\n", encoding="utf-8")
+            target.write_text(
+                target.read_text(encoding="utf-8") + "\n-- tampered\n", encoding="utf-8"
+            )
 
             with self.assertRaises(RuntimeError) as ctx:
                 mailox_db.apply_migrations(conn, tmp_migrations)
@@ -383,9 +385,8 @@ class SeedOwnerTests(unittest.TestCase):
             "$argon2id$",
         ]
         for bad_hash in bad_hashes:
-            with self.subTest(bad_hash=bad_hash):
-                with self.assertRaises(ValueError):
-                    mailox_db.validate_owner_inputs("owner@mailox.me", bad_hash)
+            with self.subTest(bad_hash=bad_hash), self.assertRaises(ValueError):
+                mailox_db.validate_owner_inputs("owner@mailox.me", bad_hash)
 
     def test_cli_seed_owner_fails_before_connecting_on_bad_hash(self) -> None:
         called = {"connected": False}

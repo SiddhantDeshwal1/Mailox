@@ -797,7 +797,7 @@ def signup_verify(
     conn: Any = Depends(get_db_conn),
     settings: Settings = Depends(get_app_settings),
 ) -> dict[str, Any]:
-    """Verify 6-digit OTP and atomically provision user, org, Personal workspace, and welcome email."""
+    """Verify 6-digit OTP and atomically provision user, org, Personal workspace, and outbox."""
     password_hash = hash_password(payload.password) if payload.password else None
 
     try:
@@ -897,7 +897,7 @@ def oauth_callback(
     conn: Any = Depends(get_db_conn),
     settings: Settings = Depends(get_app_settings),
 ) -> RedirectResponse:
-    """Handle OAuth authentication callback; aborts cleanly on email_collision without auto-merge."""
+    """Handle OAuth callback; aborts cleanly on email_collision without auto-merging accounts."""
     normalized_provider = provider.strip().lower()
     if normalized_provider not in oauth.SUPPORTED_OAUTH_PROVIDERS:
         return _oauth_error_redirect(settings, "unsupported_provider")
@@ -934,7 +934,9 @@ def oauth_callback(
             provider=normalized_provider,
             code=code,
             code_verifier=state_row["code_verifier"],
-            redirect_uri=settings.get_oauth_redirect_uri(normalized_provider, intent="authenticate"),
+            redirect_uri=settings.get_oauth_redirect_uri(
+                normalized_provider, intent="authenticate"
+            ),
             expected_nonce=state_row.get("nonce"),
         )
     except oauth.OAuthError as exc:
@@ -995,7 +997,9 @@ def oauth_callback(
     }
     if state_row.get("redirect_to"):
         callback_params["next"] = state_row["redirect_to"]
-    redirect_target = f"{settings.public_web_url.rstrip('/')}/auth/callback?{urlencode(callback_params)}"
+    redirect_target = (
+        f"{settings.public_web_url.rstrip('/')}/auth/callback?{urlencode(callback_params)}"
+    )
     resp = RedirectResponse(url=redirect_target, status_code=status.HTTP_302_FOUND)
     _clear_oauth_state_cookie(resp, settings)
     return resp
@@ -1116,7 +1120,8 @@ def oauth_link_callback(
 
     next_path = state_row.get("redirect_to") or "/settings"
     sep = "&" if "?" in next_path else "?"
-    target = f"{settings.public_web_url.rstrip('/')}{next_path}{sep}connected={quote(normalized_provider)}"
+    base_web = settings.public_web_url.rstrip("/")
+    target = f"{base_web}{next_path}{sep}connected={quote(normalized_provider)}"
     resp = RedirectResponse(url=target, status_code=status.HTTP_302_FOUND)
     _clear_oauth_state_cookie(resp, settings)
     return resp

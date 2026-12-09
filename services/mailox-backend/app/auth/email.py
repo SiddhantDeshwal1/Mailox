@@ -120,7 +120,9 @@ class ResendClient:
                 headers=self._headers(),
             )
         except httpx.HTTPError as exc:
-            raise ResendTransientError(f"Resend status poll network error: {exc.__class__.__name__}") from exc
+            raise ResendTransientError(
+                f"Resend status poll network error: {exc.__class__.__name__}"
+            ) from exc
 
         if response.status_code == 404:
             raise ResendNotFoundError(f"Resend email {message_id} not found")
@@ -140,18 +142,19 @@ def build_signup_otp_email(email: str, otp: str, ttl_minutes: int) -> tuple[str,
     subject = "Your Mailox verification code"
     html_body = (
         "<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; "
-        "max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;\">"
-        "<h2 style=\"margin: 0 0 12px;\">Verify your email for Mailox</h2>"
-        f"<p style=\"margin: 0 0 16px;\">Enter this code to confirm <strong>{safe_email}</strong>:</p>"
-        f"<p style=\"font-size: 28px; font-weight: 700; letter-spacing: 6px; margin: 16px 0;\">{safe_otp}</p>"
-        f"<p style=\"margin: 16px 0 0; color: #4b5563; font-size: 14px;\">"
-        f"This code expires in {ttl_minutes} minutes. If you did not request this, you can ignore this email.</p>"
+        'max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">'
+        '<h2 style="margin: 0 0 12px;">Verify your email for Mailox</h2>'
+        f'<p style="margin: 0 0 16px;">Confirm <strong>{safe_email}</strong>:</p>'
+        f'<p style="font-size: 28px; font-weight: 700; letter-spacing: 6px; margin: 16px 0;">'
+        f"{safe_otp}</p>"
+        '<p style="margin: 16px 0 0; color: #4b5563; font-size: 14px;">'
+        f"This code expires in {ttl_minutes} minutes. Ignore this if you didn't request it.</p>"
         "</div>"
     )
     text_body = (
         "Verify your email for Mailox\n\n"
         f"Your verification code for {email} is: {otp}\n\n"
-        f"This code expires in {ttl_minutes} minutes. If you did not request this, ignore this message.\n"
+        f"This code expires in {ttl_minutes} minutes. Ignore this message if unexpected.\n"
     )
     return subject, html_body, text_body
 
@@ -174,12 +177,12 @@ def build_welcome_body(
     safe_url = html.escape(inbox_url)
     html_body = (
         "<div style=\"font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; "
-        "max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;\">"
-        f"<h2 style=\"margin: 0 0 12px;\">Welcome to Mailox, {safe_name}</h2>"
-        "<p style=\"margin: 0 0 16px;\">Your Personal workspace is ready.</p>"
-        f"<p style=\"margin: 0 0 16px;\"><a href=\"{safe_url}\" "
-        "style=\"display: inline-block; padding: 10px 18px; background: #111827; color: #ffffff; "
-        "text-decoration: none; border-radius: 6px;\">Open Mailox</a></p>"
+        'max-width: 520px; margin: 0 auto; padding: 24px; color: #111827;">'
+        f'<h2 style="margin: 0 0 12px;">Welcome to Mailox, {safe_name}</h2>'
+        '<p style="margin: 0 0 16px;">Your Personal workspace is ready.</p>'
+        f'<p style="margin: 0 0 16px;"><a href="{safe_url}" '
+        'style="display: inline-block; padding: 10px 18px; background: #111827; color: #ffffff; '
+        'text-decoration: none; border-radius: 6px;">Open Mailox</a></p>'
         "</div>"
     )
     text_body = (

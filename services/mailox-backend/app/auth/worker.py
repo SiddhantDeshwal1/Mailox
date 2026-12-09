@@ -76,7 +76,9 @@ def run_worker_loop(
     claim_owner = make_claim_owner()
     iterations = 0
 
-    logger.info("Outbox worker %s started (poll=%ss)", claim_owner, settings.outbox_worker_poll_seconds)
+    logger.info(
+        "Outbox worker %s started (poll=%ss)", claim_owner, settings.outbox_worker_poll_seconds
+    )
     while not shutdown.is_set():
         try:
             counts = process_outbox_once(pool, resend_client, settings, claim_owner=claim_owner)

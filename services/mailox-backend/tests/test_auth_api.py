@@ -16,7 +16,8 @@ if str(BACKEND_ROOT) not in sys.path:
     sys.path.insert(0, str(BACKEND_ROOT))
 
 HAS_API_DEPS = all(
-    importlib.util.find_spec(mod) is not None for mod in ("fastapi", "httpx", "argon2", "jwt", "psycopg")
+    importlib.util.find_spec(mod) is not None
+    for mod in ("fastapi", "httpx", "argon2", "jwt", "psycopg")
 )
 
 
@@ -205,7 +206,11 @@ class AuthApiTests(unittest.TestCase):
         with patch.object(repository, "start_signup_otp", return_value={"sent": True}):
             start_resp = self.client.post(
                 "/api/v1/auth/signup/start",
-                json={"email": "new@mailox.me", "password": "strong-password-1", "name": "New User"},
+                json={
+                    "email": "new@mailox.me",
+                    "password": "strong-password-1",
+                    "name": "New User",
+                },
             )
         self.assertEqual(start_resp.status_code, 202)
         self.assertEqual(start_resp.json()["status"], "verification_sent")
@@ -223,7 +228,9 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(resend_resp.headers.get("retry-after"), "45")
 
         with (
-            patch.object(repository, "verify_signup_otp_and_create_account", return_value=self.user_ctx),
+            patch.object(
+                repository, "verify_signup_otp_and_create_account", return_value=self.user_ctx
+            ),
             patch.object(repository, "create_refresh_token", return_value={"id": "rt-2"}),
         ):
             verify_resp = self.client.post(
@@ -258,7 +265,9 @@ class AuthApiTests(unittest.TestCase):
             patch.object(repository, "consume_oauth_state", return_value=state_row),
             patch.object(oauth, "exchange_code_for_profile", return_value=profile),
             patch.object(repository, "get_oauth_identity", return_value=None),
-            patch.object(repository, "get_user_by_email", return_value={"id": self.user_ctx["user_id"]}),
+            patch.object(
+                repository, "get_user_by_email", return_value={"id": self.user_ctx["user_id"]}
+            ),
             patch.object(repository, "create_user_with_oauth_identity") as create_mock,
             patch.object(repository, "link_oauth_identity") as link_mock,
         ):
@@ -269,7 +278,9 @@ class AuthApiTests(unittest.TestCase):
             )
 
         self.assertEqual(resp.status_code, 302)
-        self.assertEqual(resp.headers["location"], "http://localhost:3000/login?error=email_collision")
+        self.assertEqual(
+            resp.headers["location"], "http://localhost:3000/login?error=email_collision"
+        )
         create_mock.assert_not_called()
         link_mock.assert_not_called()
 

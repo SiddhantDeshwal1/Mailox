@@ -203,10 +203,9 @@ def record_failed_login(
     lockout_minutes: int = 15,
 ) -> dict[str, Any]:
     """Increment failed login counter and apply temporary lockout at threshold."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE user_credentials
                 SET
                     failed_attempts = CASE
@@ -227,18 +226,17 @@ def record_failed_login(
                 WHERE user_id = %s
                 RETURNING failed_attempts, locked_until
                 """,
-                (max_attempts, lockout_minutes, user_id),
-            )
-            row = cur.fetchone()
+            (max_attempts, lockout_minutes, user_id),
+        )
+        row = cur.fetchone()
     return dict(row) if row else {"failed_attempts": 0, "locked_until": None}
 
 
 def reset_login_failures(conn: Any, user_id: str) -> None:
     """Clear failed login counters and any expired lockout state on successful login."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE user_credentials
                 SET failed_attempts = 0,
                     locked_until = NULL,
@@ -246,24 +244,23 @@ def reset_login_failures(conn: Any, user_id: str) -> None:
                 WHERE user_id = %s
                   AND (failed_attempts <> 0 OR locked_until IS NOT NULL)
                 """,
-                (user_id,),
-            )
+            (user_id,),
+        )
 
 
 def upgrade_password_hash(conn: Any, user_id: str, new_hash: str) -> None:
     """Update a user's stored Argon2id password hash after parameter upgrade."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE user_credentials
                 SET password_hash = %s,
                     password_updated_at = NOW(),
                     updated_at = NOW()
                 WHERE user_id = %s
                 """,
-                (new_hash, user_id),
-            )
+            (new_hash, user_id),
+        )
 
 
 def create_refresh_token(
@@ -281,10 +278,9 @@ def create_refresh_token(
     """Persist a new refresh token inside a new or existing token family."""
     token_id = str(uuid.uuid4())
     effective_family_id = family_id or str(uuid.uuid4())
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 INSERT INTO refresh_sessions (
                     id, family_id, user_id, org_id, workspace_id,
                     token_hash, expires_at, user_agent, ip_address
@@ -293,19 +289,19 @@ def create_refresh_token(
                 RETURNING id::text, family_id::text, user_id::text,
                           org_id::text, workspace_id::text, expires_at
                 """,
-                (
-                    token_id,
-                    effective_family_id,
-                    user_id,
-                    org_id,
-                    workspace_id,
-                    token_hash,
-                    expires_at,
-                    user_agent,
-                    ip_address,
-                ),
-            )
-            row = cur.fetchone()
+            (
+                token_id,
+                effective_family_id,
+                user_id,
+                org_id,
+                workspace_id,
+                token_hash,
+                expires_at,
+                user_agent,
+                ip_address,
+            ),
+        )
+        row = cur.fetchone()
     return dict(row)
 
 
@@ -357,16 +353,15 @@ def revoke_refresh_family_by_token_hash(
     reason: str = "logout",
 ) -> int:
     """Look up a token's family and revoke all active tokens in that family."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT family_id::text FROM refresh_sessions WHERE token_hash = %s",
-                (token_hash,),
-            )
-            row = cur.fetchone()
-            if row is None:
-                return 0
-            return revoke_refresh_family(conn, row["family_id"], reason=reason)
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "SELECT family_id::text FROM refresh_sessions WHERE token_hash = %s",
+            (token_hash,),
+        )
+        row = cur.fetchone()
+        if row is None:
+            return 0
+        return revoke_refresh_family(conn, row["family_id"], reason=reason)
 
 
 def rotate_refresh_token(
@@ -384,10 +379,9 @@ def rotate_refresh_token(
 ) -> dict[str, Any] | None:
     """Atomically rotate a refresh token; revokes entire family on concurrent race."""
     new_id = str(uuid.uuid4())
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE refresh_sessions
                 SET revoked_at = NOW(),
                     replaced_by_id = %s,
@@ -396,15 +390,15 @@ def rotate_refresh_token(
                   AND revoked_at IS NULL
                 RETURNING id::text
                 """,
-                (new_id, old_token_id),
-            )
-            updated = cur.fetchone()
-            if updated is None:
-                revoke_refresh_family(conn, family_id, reason="replay_detected")
-                return None
+            (new_id, old_token_id),
+        )
+        updated = cur.fetchone()
+        if updated is None:
+            revoke_refresh_family(conn, family_id, reason="replay_detected")
+            return None
 
-            cur.execute(
-                """
+        cur.execute(
+            """
                 INSERT INTO refresh_sessions (
                     id, family_id, user_id, org_id, workspace_id,
                     token_hash, expires_at, user_agent, ip_address
@@ -413,19 +407,19 @@ def rotate_refresh_token(
                 RETURNING id::text, family_id::text, user_id::text,
                           org_id::text, workspace_id::text, expires_at
                 """,
-                (
-                    new_id,
-                    family_id,
-                    user_id,
-                    org_id,
-                    workspace_id,
-                    new_token_hash,
-                    expires_at,
-                    user_agent,
-                    ip_address,
-                ),
-            )
-            created = cur.fetchone()
+            (
+                new_id,
+                family_id,
+                user_id,
+                org_id,
+                workspace_id,
+                new_token_hash,
+                expires_at,
+                user_agent,
+                ip_address,
+            ),
+        )
+        created = cur.fetchone()
     return dict(created)
 
 
@@ -554,7 +548,7 @@ def _create_user_workspace_bundle(
     welcome_text: str,
     outbox_max_attempts: int = 5,
 ) -> dict[str, Any]:
-    """Atomically provision user, optional credential, org, Personal workspace, membership, and welcome outbox."""
+    """Atomically provision user, credential, org, Personal workspace, and welcome outbox."""
     user_id = str(uuid.uuid4())
     org_id = str(uuid.uuid4())
     workspace_id = str(uuid.uuid4())
@@ -669,15 +663,20 @@ def start_signup_otp(
 
         otp_id = str(uuid.uuid4())
         if existing_user is not None:
-            # Record a consumed marker so cooldown & daily caps behave identically without user enumeration.
+            # Record a consumed marker so cooldown & caps match without user enumeration.
             with conn.cursor() as cur:
                 cur.execute(
                     """
                     INSERT INTO signup_challenges (
                         id, email, otp_hash, attempts, max_attempts,
-                        expires_at, consumed_at, resend_count, last_sent_at, resend_available_at, ip_address
+                        expires_at, consumed_at, resend_count,
+                        last_sent_at, resend_available_at, ip_address
                     )
-                    VALUES (%s, %s, %s, 0, %s, NOW(), NOW(), 0, NOW(), NOW() + make_interval(secs => %s), %s)
+                    VALUES (
+                        %s, %s, %s, 0, %s,
+                        NOW(), NOW(), 0,
+                        NOW(), NOW() + make_interval(secs => %s), %s
+                    )
                     """,
                     (otp_id, email_lower, "suppressed", max_attempts, cooldown_seconds, ip_address),
                 )
@@ -699,11 +698,13 @@ def start_signup_otp(
                 """
                 INSERT INTO signup_challenges (
                     id, email, otp_hash, display_name, password_hash,
-                    attempts, max_attempts, expires_at, resend_count, last_sent_at, resend_available_at, ip_address
+                    attempts, max_attempts, expires_at, resend_count,
+                    last_sent_at, resend_available_at, ip_address
                 )
                 VALUES (
                     %s, %s, %s, %s, %s,
-                    0, %s, NOW() + make_interval(mins => %s), 0, NOW(), NOW() + make_interval(secs => %s), %s
+                    0, %s, NOW() + make_interval(mins => %s), 0,
+                    NOW(), NOW() + make_interval(secs => %s), %s
                 )
                 """,
                 (
@@ -788,9 +789,14 @@ def resend_signup_otp(
                     """
                     INSERT INTO signup_challenges (
                         id, email, otp_hash, attempts, max_attempts,
-                        expires_at, consumed_at, resend_count, last_sent_at, resend_available_at, ip_address
+                        expires_at, consumed_at, resend_count,
+                        last_sent_at, resend_available_at, ip_address
                     )
-                    VALUES (%s, %s, %s, 0, 5, NOW(), NOW(), 0, NOW(), NOW() + make_interval(secs => %s), %s)
+                    VALUES (
+                        %s, %s, %s, 0, 5,
+                        NOW(), NOW(), 0,
+                        NOW(), NOW() + make_interval(secs => %s), %s
+                    )
                     """,
                     (marker_id, email_lower, "suppressed", cooldown_seconds, ip_address),
                 )
@@ -898,12 +904,20 @@ def verify_signup_otp_and_create_account(
             with conn.cursor() as cur:
                 if new_attempts >= max_attempts:
                     cur.execute(
-                        "UPDATE signup_challenges SET attempts = %s, invalidated_at = NOW(), updated_at = NOW() WHERE id = %s",
+                        """
+                        UPDATE signup_challenges
+                        SET attempts = %s, invalidated_at = NOW(), updated_at = NOW()
+                        WHERE id = %s
+                        """,
                         (new_attempts, record["id"]),
                     )
                 else:
                     cur.execute(
-                        "UPDATE signup_challenges SET attempts = %s, updated_at = NOW() WHERE id = %s",
+                        """
+                        UPDATE signup_challenges
+                        SET attempts = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
                         (new_attempts, record["id"]),
                     )
             # Commit incremented attempt count before raising domain error.
@@ -926,7 +940,11 @@ def verify_signup_otp_and_create_account(
             cur.execute("SELECT id FROM users WHERE LOWER(email) = %s", (email_lower,))
             if cur.fetchone() is not None:
                 cur.execute(
-                    "UPDATE signup_challenges SET consumed_at = NOW(), updated_at = NOW() WHERE id = %s",
+                    """
+                    UPDATE signup_challenges
+                    SET consumed_at = NOW(), updated_at = NOW()
+                    WHERE id = %s
+                    """,
                     (record["id"],),
                 )
                 conn.commit()
@@ -936,7 +954,11 @@ def verify_signup_otp_and_create_account(
                 )
 
             cur.execute(
-                "UPDATE signup_challenges SET consumed_at = NOW(), updated_at = NOW() WHERE id = %s",
+                """
+                UPDATE signup_challenges
+                SET consumed_at = NOW(), updated_at = NOW()
+                WHERE id = %s
+                """,
                 (record["id"],),
             )
 
@@ -976,10 +998,9 @@ def create_oauth_state(
 ) -> str:
     """Persist an OAuth authorization state with PKCE verifier and browser binding hash."""
     state_id = str(uuid.uuid4())
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 INSERT INTO oauth_states (
                     id, state_hash, provider, intent, user_id,
                     code_verifier, nonce, browser_binding_hash,
@@ -991,19 +1012,19 @@ def create_oauth_state(
                     %s, NOW() + make_interval(secs => %s)
                 )
                 """,
-                (
-                    state_id,
-                    state_hash,
-                    provider,
-                    intent,
-                    user_id,
-                    code_verifier,
-                    nonce,
-                    browser_binding_hash,
-                    redirect_to,
-                    ttl_seconds,
-                ),
-            )
+            (
+                state_id,
+                state_hash,
+                provider,
+                intent,
+                user_id,
+                code_verifier,
+                nonce,
+                browser_binding_hash,
+                redirect_to,
+                ttl_seconds,
+            ),
+        )
     return state_id
 
 
@@ -1015,10 +1036,9 @@ def consume_oauth_state(
     intent: str,
 ) -> dict[str, Any] | None:
     """Atomically consume an unexpired, single-use OAuth state row."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE oauth_states
                 SET consumed_at = NOW()
                 WHERE state_hash = %s
@@ -1036,9 +1056,9 @@ def consume_oauth_state(
                     browser_binding_hash,
                     redirect_to
                 """,
-                (state_hash, provider, intent),
-            )
-            row = cur.fetchone()
+            (state_hash, provider, intent),
+        )
+        row = cur.fetchone()
     return dict(row) if row else None
 
 
@@ -1139,59 +1159,58 @@ def link_oauth_identity(
     email_verified: bool,
 ) -> None:
     """Link an OAuth provider identity to an existing authenticated user."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                "SELECT id FROM users WHERE id = %s FOR UPDATE",
-                (user_id,),
-            )
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM users WHERE id = %s FOR UPDATE",
+            (user_id,),
+        )
+        cur.execute(
+            """
                 SELECT user_id::text
                 FROM oauth_identities
                 WHERE provider = %s AND provider_subject = %s
                 """,
-                (provider, provider_user_id),
+            (provider, provider_user_id),
+        )
+        by_subject = cur.fetchone()
+        if by_subject is not None:
+            if by_subject["user_id"] == user_id:
+                return
+            raise OAuthIdentityCollisionError(
+                "oauth_already_linked",
+                "This external account is already linked to another Mailox user",
             )
-            by_subject = cur.fetchone()
-            if by_subject is not None:
-                if by_subject["user_id"] == user_id:
-                    return
-                raise OAuthIdentityCollisionError(
-                    "oauth_already_linked",
-                    "This external account is already linked to another Mailox user",
-                )
 
-            cur.execute(
-                """
+        cur.execute(
+            """
                 SELECT id
                 FROM oauth_identities
                 WHERE user_id = %s AND provider = %s
                 """,
-                (user_id, provider),
+            (user_id, provider),
+        )
+        if cur.fetchone() is not None:
+            raise OAuthIdentityCollisionError(
+                "provider_already_linked",
+                "A different account for this provider is already linked",
             )
-            if cur.fetchone() is not None:
-                raise OAuthIdentityCollisionError(
-                    "provider_already_linked",
-                    "A different account for this provider is already linked",
-                )
 
-            cur.execute(
-                """
+        cur.execute(
+            """
                 INSERT INTO oauth_identities (
                     id, user_id, provider, provider_subject, provider_email, email_verified
                 )
                 VALUES (%s, %s, %s, %s, %s, %s)
                 """,
-                (
-                    str(uuid.uuid4()),
-                    user_id,
-                    provider,
-                    provider_user_id,
-                    provider_email.strip().lower(),
-                    email_verified,
-                ),
-            )
+            (
+                str(uuid.uuid4()),
+                user_id,
+                provider,
+                provider_user_id,
+                provider_email.strip().lower(),
+                email_verified,
+            ),
+        )
 
 
 def create_exchange_code(
@@ -1207,26 +1226,24 @@ def create_exchange_code(
 ) -> str:
     """Persist a single-use 60-second OAuth exchange code."""
     code_id = str(uuid.uuid4())
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 INSERT INTO auth_exchange_codes (
                     id, code_hash, user_id, org_id, workspace_id, provider, intent, expires_at
                 )
                 VALUES (%s, %s, %s, %s, %s, %s, %s, NOW() + make_interval(secs => %s))
                 """,
-                (code_id, code_hash, user_id, org_id, workspace_id, provider, intent, ttl_seconds),
-            )
+            (code_id, code_hash, user_id, org_id, workspace_id, provider, intent, ttl_seconds),
+        )
     return code_id
 
 
 def consume_exchange_code(conn: Any, *, code_hash: str) -> dict[str, Any] | None:
     """Atomically consume a single-use OAuth exchange code if unexpired."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE auth_exchange_codes
                 SET consumed_at = NOW()
                 WHERE code_hash = %s
@@ -1240,9 +1257,9 @@ def consume_exchange_code(conn: Any, *, code_hash: str) -> dict[str, Any] | None
                     provider,
                     intent
                 """,
-                (code_hash,),
-            )
-            row = cur.fetchone()
+            (code_hash,),
+        )
+        row = cur.fetchone()
     return dict(row) if row else None
 
 
@@ -1274,44 +1291,43 @@ def list_user_identities(conn: Any, user_id: str) -> dict[str, Any]:
 
 def unlink_oauth_identity(conn: Any, *, user_id: str, provider: str) -> None:
     """Unlink an OAuth identity while enforcing the LAST_SIGN_IN_METHOD guard under FOR UPDATE."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user_id,))
-            cur.execute(
-                "SELECT 1 FROM user_credentials WHERE user_id = %s FOR UPDATE",
-                (user_id,),
-            )
-            has_password = cur.fetchone() is not None
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute("SELECT id FROM users WHERE id = %s FOR UPDATE", (user_id,))
+        cur.execute(
+            "SELECT 1 FROM user_credentials WHERE user_id = %s FOR UPDATE",
+            (user_id,),
+        )
+        has_password = cur.fetchone() is not None
 
-            cur.execute(
-                """
+        cur.execute(
+            """
                 SELECT id::text, provider
                 FROM oauth_identities
                 WHERE user_id = %s
                 FOR UPDATE
                 """,
-                (user_id,),
+            (user_id,),
+        )
+        identities = list(cur.fetchall())
+
+        matching = [row for row in identities if row["provider"] == provider]
+        if not matching:
+            raise IdentityNotFoundError(
+                "IDENTITY_NOT_FOUND",
+                f"No linked {provider} identity found for this account",
             )
-            identities = list(cur.fetchall())
 
-            matching = [row for row in identities if row["provider"] == provider]
-            if not matching:
-                raise IdentityNotFoundError(
-                    "IDENTITY_NOT_FOUND",
-                    f"No linked {provider} identity found for this account",
-                )
-
-            remaining_methods = (1 if has_password else 0) + (len(identities) - 1)
-            if remaining_methods < 1:
-                raise LastSignInMethodError(
-                    "LAST_SIGN_IN_METHOD",
-                    "Cannot unlink your only remaining sign-in method",
-                )
-
-            cur.execute(
-                "DELETE FROM oauth_identities WHERE user_id = %s AND provider = %s",
-                (user_id, provider),
+        remaining_methods = (1 if has_password else 0) + (len(identities) - 1)
+        if remaining_methods < 1:
+            raise LastSignInMethodError(
+                "LAST_SIGN_IN_METHOD",
+                "Cannot unlink your only remaining sign-in method",
             )
+
+        cur.execute(
+            "DELETE FROM oauth_identities WHERE user_id = %s AND provider = %s",
+            (user_id, provider),
+        )
 
 
 def claim_outbox_batch(
@@ -1323,48 +1339,50 @@ def claim_outbox_batch(
     max_attempts: int = 5,
 ) -> list[dict[str, Any]]:
     """Claim due or stale-leased email outbox rows using FOR UPDATE SKIP LOCKED."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
-                WITH claimable AS (
-                    SELECT id
-                    FROM email_outbox
-                    WHERE attempt_count < %s
-                      AND (
-                          (status IN ('pending', 'failed') AND next_attempt_at <= NOW())
-                          OR (status IN ('sending', 'accepted', 'needs_reconciliation') AND (lease_expires_at IS NULL OR lease_expires_at <= NOW()))
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
+            WITH claimable AS (
+                SELECT id
+                FROM email_outbox
+                WHERE attempt_count < %s
+                  AND (
+                      (status IN ('pending', 'failed') AND next_attempt_at <= NOW())
+                      OR (
+                          status IN ('sending', 'accepted', 'needs_reconciliation')
+                          AND (lease_expires_at IS NULL OR lease_expires_at <= NOW())
                       )
-                    ORDER BY next_attempt_at ASC, created_at ASC
-                    LIMIT %s
-                    FOR UPDATE SKIP LOCKED
-                )
-                UPDATE email_outbox AS eo
-                SET status = 'sending',
-                    claim_owner = %s,
-                    claimed_at = NOW(),
-                    lease_expires_at = NOW() + make_interval(secs => %s),
-                    updated_at = NOW()
-                FROM claimable
-                WHERE eo.id = claimable.id
-                RETURNING
-                    eo.id::text,
-                    eo.event_key AS idempotency_key,
-                    eo.template AS kind,
-                    eo.from_email,
-                    eo.to_email,
-                    eo.subject,
-                    eo.html_body,
-                    eo.text_body,
-                    eo.status,
-                    eo.attempt_count AS attempts,
-                    eo.max_attempts,
-                    eo.resend_message_id AS provider_message_id,
-                    eo.last_error
-                """,
-                (max_attempts, batch_size, claim_owner, lease_seconds),
+                  )
+                ORDER BY next_attempt_at ASC, created_at ASC
+                LIMIT %s
+                FOR UPDATE SKIP LOCKED
             )
-            rows = cur.fetchall()
+            UPDATE email_outbox AS eo
+            SET status = 'sending',
+                claim_owner = %s,
+                claimed_at = NOW(),
+                lease_expires_at = NOW() + make_interval(secs => %s),
+                updated_at = NOW()
+            FROM claimable
+            WHERE eo.id = claimable.id
+            RETURNING
+                eo.id::text,
+                eo.event_key AS idempotency_key,
+                eo.template AS kind,
+                eo.from_email,
+                eo.to_email,
+                eo.subject,
+                eo.html_body,
+                eo.text_body,
+                eo.status,
+                eo.attempt_count AS attempts,
+                eo.max_attempts,
+                eo.resend_message_id AS provider_message_id,
+                eo.last_error
+            """,
+            (max_attempts, batch_size, claim_owner, lease_seconds),
+        )
+        rows = cur.fetchall()
     return [dict(row) for row in rows]
 
 
@@ -1376,10 +1394,9 @@ def set_outbox_provider_message_id(
     provider_message_id: str,
 ) -> None:
     """Persist Resend message ID immediately after send for crash-recovery reconciliation."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE email_outbox
                 SET resend_message_id = %s,
                     accepted_at = COALESCE(accepted_at, NOW()),
@@ -1387,8 +1404,8 @@ def set_outbox_provider_message_id(
                 WHERE id = %s
                   AND claim_owner = %s
                 """,
-                (provider_message_id, entry_id, claim_owner),
-            )
+            (provider_message_id, entry_id, claim_owner),
+        )
 
 
 def mark_outbox_sent(
@@ -1399,10 +1416,9 @@ def mark_outbox_sent(
     provider_message_id: str | None = None,
 ) -> None:
     """Mark a claimed outbox entry as delivered."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE email_outbox
                 SET status = 'delivered',
                     resend_message_id = COALESCE(%s, resend_message_id),
@@ -1417,8 +1433,8 @@ def mark_outbox_sent(
                 WHERE id = %s
                   AND claim_owner = %s
                 """,
-                (provider_message_id, entry_id, claim_owner),
-            )
+            (provider_message_id, entry_id, claim_owner),
+        )
 
 
 def mark_outbox_retry(
@@ -1431,10 +1447,9 @@ def mark_outbox_retry(
     last_error: str,
 ) -> None:
     """Return a claimed outbox entry to failed/retry state with exponential backoff."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE email_outbox
                 SET status = 'failed',
                     attempt_count = %s,
@@ -1446,8 +1461,8 @@ def mark_outbox_retry(
                 WHERE id = %s
                   AND claim_owner = %s
                 """,
-                (attempts, next_attempt_at, last_error[:1000], entry_id, claim_owner),
-            )
+            (attempts, next_attempt_at, last_error[:1000], entry_id, claim_owner),
+        )
 
 
 def mark_outbox_dead_letter(
@@ -1459,10 +1474,9 @@ def mark_outbox_dead_letter(
     last_error: str,
 ) -> None:
     """Move an exhausted or permanently failing outbox entry to dead_letter."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE email_outbox
                 SET status = 'dead_letter',
                     attempt_count = %s,
@@ -1473,16 +1487,15 @@ def mark_outbox_dead_letter(
                 WHERE id = %s
                   AND claim_owner = %s
                 """,
-                (attempts, last_error[:1000], entry_id, claim_owner),
-            )
+            (attempts, last_error[:1000], entry_id, claim_owner),
+        )
 
 
 def release_outbox_claim(conn: Any, *, entry_id: str, claim_owner: str) -> None:
     """Release an outbox lease without incrementing attempts."""
-    with conn.transaction():
-        with conn.cursor() as cur:
-            cur.execute(
-                """
+    with conn.transaction(), conn.cursor() as cur:
+        cur.execute(
+            """
                 UPDATE email_outbox
                 SET status = 'pending',
                     claim_owner = NULL,
@@ -1492,8 +1505,8 @@ def release_outbox_claim(conn: Any, *, entry_id: str, claim_owner: str) -> None:
                 WHERE id = %s
                   AND claim_owner = %s
                 """,
-                (entry_id, claim_owner),
-            )
+            (entry_id, claim_owner),
+        )
 
 
 def compute_backoff_until(

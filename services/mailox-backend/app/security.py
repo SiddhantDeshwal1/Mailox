@@ -161,7 +161,7 @@ def generate_otp_code() -> str:
 def hash_signup_otp(email: str, otp: str, secret: str) -> str:
     """Compute HMAC-SHA256 digest for 'signup-otp:{email_lower}:{otp}'."""
     email_lower = email.strip().lower()
-    message = f"signup-otp:{email_lower}:{otp}".encode("utf-8")
+    message = f"signup-otp:{email_lower}:{otp}".encode()
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
 
 

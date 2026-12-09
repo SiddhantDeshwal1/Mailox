@@ -1,4 +1,4 @@
-"""Google OIDC (RS256 JWKS + nonce + PKCE) and GitHub OAuth (PKCE + primary verified email) clients."""
+"""Google OIDC (RS256 JWKS + nonce + PKCE) and GitHub OAuth (PKCE) clients."""
 
 from __future__ import annotations
 
@@ -353,7 +353,9 @@ def _exchange_google_code(
         token_payload = resp.json()
         id_token = token_payload.get("id_token") if isinstance(token_payload, dict) else None
         if not isinstance(id_token, str) or not id_token:
-            raise OAuthProviderError("oauth_provider_error", "Google token response missing id_token")
+            raise OAuthProviderError(
+                "oauth_provider_error", "Google token response missing id_token"
+            )
 
         claims = verify_google_id_token(
             id_token,
@@ -410,9 +412,13 @@ def _exchange_github_code(
                 f"GitHub token exchange failed ({token_resp.status_code})",
             )
         token_payload = token_resp.json()
-        access_token = token_payload.get("access_token") if isinstance(token_payload, dict) else None
+        access_token = (
+            token_payload.get("access_token") if isinstance(token_payload, dict) else None
+        )
         if not isinstance(access_token, str) or not access_token:
-            raise OAuthProviderError("oauth_provider_error", "GitHub token response missing access_token")
+            raise OAuthProviderError(
+                "oauth_provider_error", "GitHub token response missing access_token"
+            )
 
         gh_headers = {
             "Authorization": f"Bearer {access_token}",

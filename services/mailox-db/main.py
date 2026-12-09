@@ -8,10 +8,11 @@ import logging
 import os
 import sys
 import time
-from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
+from typing import Any
 from urllib.parse import quote
 
 ADVISORY_LOCK_ID = 742910482
@@ -70,7 +71,7 @@ def discover_migrations(migrations_dir: Path) -> list[MigrationFile]:
     return migrations
 
 
-def get_database_url(env: Optional[Mapping[str, str]] = None) -> str:
+def get_database_url(env: Mapping[str, str] | None = None) -> str:
     """Resolve PostgreSQL connection string from environment variables."""
     source = os.environ if env is None else env
     database_url = (source.get("DATABASE_URL") or "").strip()
@@ -91,7 +92,7 @@ def get_database_url(env: Optional[Mapping[str, str]] = None) -> str:
     raise ValueError("DATABASE_URL environment variable is required")
 
 
-def parse_retry_config(env: Optional[Mapping[str, str]] = None) -> tuple[int, float]:
+def parse_retry_config(env: Mapping[str, str] | None = None) -> tuple[int, float]:
     """Parse and validate migration connection retry settings from env."""
     source = os.environ if env is None else env
     raw_retries = source.get("DB_MIGRATE_RETRIES", str(DEFAULT_MIGRATE_RETRIES)).strip()
@@ -129,7 +130,7 @@ def connect_with_retries(
     dsn: str,
     retries: int = DEFAULT_MIGRATE_RETRIES,
     delay_seconds: float = DEFAULT_MIGRATE_RETRY_DELAY_SECONDS,
-    connect_fn: Optional[Callable[[str], Any]] = None,
+    connect_fn: Callable[[str], Any] | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
 ) -> Any:
     """Connect to PostgreSQL with bounded retries for container startup ordering."""
@@ -140,7 +141,7 @@ def connect_with_retries(
 
     connector = _default_connect if connect_fn is None else connect_fn
     max_attempts = retries + 1
-    last_error: Optional[Exception] = None
+    last_error: Exception | None = None
 
     for attempt in range(1, max_attempts + 1):
         try:
@@ -172,10 +173,8 @@ def advisory_lock(conn: Any, lock_id: int = ADVISORY_LOCK_ID) -> Iterator[None]:
     try:
         yield
     finally:
-        try:
+        with suppress(Exception):
             conn.rollback()
-        except Exception:
-            pass
         try:
             with conn.cursor() as cur:
                 cur.execute("SELECT pg_advisory_unlock(%s)", (lock_id,))
@@ -230,9 +229,9 @@ def apply_migrations(
 
 
 def validate_owner_inputs(
-    email: Optional[str],
-    password_hash: Optional[str],
-    display_name: Optional[str] = None,
+    email: str | None,
+    password_hash: str | None,
+    display_name: str | None = None,
 ) -> tuple[str, str, str]:
     """Validate owner seed inputs, enforcing strict `$argon2id$` hash format."""
     if not email or any(ch.isspace() for ch in email):
@@ -308,7 +307,7 @@ def seed_owner(
                     )
                     conn.commit()
                     logger.info(
-                        "Owner user already exists (user_id=%s); existing credentials left untouched",
+                        "Owner already exists (user_id=%s); existing credentials untouched",
                         user_id,
                     )
                     return {
@@ -372,15 +371,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser(
         "seed-owner",
-        help="Idempotently seed the initial Mailox organization, Personal workspace, and owner user.",
+        help="Seed the initial Mailox organization, Personal workspace, and owner user.",
     )
     return parser
 
 
 def main(
-    argv: Optional[Sequence[str]] = None,
-    env: Optional[Mapping[str, str]] = None,
-    connect_fn: Optional[Callable[[str], Any]] = None,
+    argv: Sequence[str] | None = None,
+    env: Mapping[str, str] | None = None,
+    connect_fn: Callable[[str], Any] | None = None,
 ) -> int:
     """CLI entrypoint."""
     logging.basicConfig(
@@ -426,10 +425,8 @@ def main(
         parser.error(f"Unknown command: {args.command}")
         return 2
     finally:
-        try:
+        with suppress(Exception):
             conn.close()
-        except Exception:
-            pass
 
 
 if __name__ == "__main__":

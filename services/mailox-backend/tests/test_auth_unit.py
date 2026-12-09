@@ -1,4 +1,4 @@
-"""Unit tests for configuration validation, cryptographic primitives, OAuth helpers, and outbox worker."""
+"""Unit tests for config validation, crypto primitives, OAuth helpers, and outbox worker."""
 
 from __future__ import annotations
 
@@ -32,7 +32,8 @@ from app.config import (  # noqa: E402
 )
 
 HAS_CRYPTO_DEPS = all(
-    importlib.util.find_spec(mod) is not None for mod in ("argon2", "jwt", "httpx", "fastapi", "psycopg")
+    importlib.util.find_spec(mod) is not None
+    for mod in ("argon2", "jwt", "httpx", "fastapi", "psycopg")
 )
 
 
@@ -107,7 +108,14 @@ class ConfigValidationTests(unittest.TestCase):
         validate_runtime_settings(settings)
 
     def test_placeholder_detection(self) -> None:
-        for bad in ("", "   ", "changeme", "my-dev-secret-value", "PLACEHOLDER_123", "replace-with-key"):
+        for bad in (
+            "",
+            "   ",
+            "changeme",
+            "my-dev-secret-value",
+            "PLACEHOLDER_123",
+            "replace-with-key",
+        ):
             self.assertTrue(is_placeholder_secret(bad), msg=f"Expected placeholder for {bad!r}")
         self.assertFalse(is_placeholder_secret("9f8d7c6b5a4e3d2c1b0a9f8e7d6c5b4a"))
 
@@ -117,7 +125,11 @@ class ConfigValidationTests(unittest.TestCase):
             "DATABASE_URL": "postgresql://mailox:strongpass@mailox-db:5432/mailox",
             "PUBLIC_WEB_URL": "https://mailox.me",
         }
-        for bad_secret in ("short", "changeme-super-long-secret-0123456789", "dev-secret-012345678901234567890123"):
+        for bad_secret in (
+            "short",
+            "changeme-super-long-secret-0123456789",
+            "dev-secret-012345678901234567890123",
+        ):
             s = load_settings({**base_prod, "JWT_SECRET": bad_secret})
             with self.assertRaises(ConfigValidationError):
                 validate_runtime_settings(s)
@@ -235,7 +247,7 @@ class SourceSyntaxAndPackagingTests(unittest.TestCase):
 
 @unittest.skipUnless(HAS_CRYPTO_DEPS, "Requires argon2-cffi, PyJWT, httpx, fastapi, psycopg")
 class SecurityAndOAuthUnitTests(unittest.TestCase):
-    """Full cryptographic, OAuth, and outbox unit tests (executed when runtime deps are installed)."""
+    """Full crypto, OAuth, and outbox unit tests (executed when runtime deps are installed)."""
 
     def test_argon2id_and_dummy_password_verify(self) -> None:
         from app.security import (
@@ -284,7 +296,9 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
         self.assertIn("exp", claims)
 
         with self.assertRaises(InvalidAccessTokenError):
-            decode_access_token(token, secret="wrong-" + secret, issuer="mailox-backend", audience="mailox-web")
+            decode_access_token(
+                token, secret="wrong-" + secret, issuer="mailox-backend", audience="mailox-web"
+            )
 
     def test_tokens_otp_hmac_and_pkce(self) -> None:
         from app.security import (
@@ -312,12 +326,16 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
         digest = hash_signup_otp("Alice@Example.COM ", otp, "otp-secret")
         expected = hmac.new(
             b"otp-secret",
-            f"signup-otp:alice@example.com:{otp}".encode("utf-8"),
+            f"signup-otp:alice@example.com:{otp}".encode(),
             hashlib.sha256,
         ).hexdigest()
         self.assertEqual(digest, expected)
         self.assertTrue(verify_signup_otp("alice@example.com", otp, digest, "otp-secret"))
-        self.assertFalse(verify_signup_otp("alice@example.com", "000000" if otp != "000000" else "111111", digest, "otp-secret"))
+        self.assertFalse(
+            verify_signup_otp(
+                "alice@example.com", "000000" if otp != "000000" else "111111", digest, "otp-secret"
+            )
+        )
 
         verifier, challenge = generate_pkce_pair()
         expected_challenge = (
@@ -367,7 +385,9 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
             if request.method == "POST" and request.url.path == "/emails":
                 return httpx.Response(200, json={"id": "re_msg_123"})
             if request.method == "GET" and request.url.path == "/emails/re_msg_existing":
-                return httpx.Response(200, json={"id": "re_msg_existing", "last_event": "delivered"})
+                return httpx.Response(
+                    200, json={"id": "re_msg_existing", "last_event": "delivered"}
+                )
             return httpx.Response(500, json={"error": "boom"})
 
         http_client = httpx.Client(transport=httpx.MockTransport(handler))
@@ -419,8 +439,8 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
 
     def test_google_oidc_rs256_jwks_and_nonce_verification(self) -> None:
         import httpx
-        from cryptography.hazmat.primitives.asymmetric import rsa
         import jwt
+        from cryptography.hazmat.primitives.asymmetric import rsa
 
         from app.auth.oauth import (
             GoogleJwksCache,

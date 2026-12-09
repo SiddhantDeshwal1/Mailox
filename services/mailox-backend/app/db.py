@@ -47,11 +47,10 @@ def check_db_health(pool: ConnectionPool[Any] | None) -> bool:
     if pool is None:
         return False
     try:
-        with pool.connection(timeout=3.0) as conn:
-            with conn.cursor() as cur:
-                cur.execute("SELECT 1 AS ok")
-                row = cur.fetchone()
-                return bool(row and row.get("ok") == 1)
+        with pool.connection(timeout=3.0) as conn, conn.cursor() as cur:
+            cur.execute("SELECT 1 AS ok")
+            row = cur.fetchone()
+            return bool(row and row.get("ok") == 1)
     except Exception:
         logger.warning("Database health check failed", exc_info=True)
         return False
