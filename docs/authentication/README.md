@@ -33,7 +33,14 @@ Same-origin routing eliminates cross-origin credential leakage, removes CORS wil
 | **Refresh Token** | 48-byte URL-safe random opaque token (`secrets.token_urlsafe(48)`) | SHA-256 hex digest in Postgres `refresh_sessions`; client cookie `mailox_refresh` (`HttpOnly`, `Secure`, `SameSite=Lax`) | `14d`; cookie scoped to `Path=/api/v1/auth` | **Family rotation & reuse detection**: presenting an already-rotated or revoked token revokes the entire token family |
 | **OAuth State Binding** | Random state + PKCE `S256` (`code_challenge` / `code_verifier`) | `mailox_oauth_state` cookie (`HttpOnly`, `Secure`, `SameSite=Lax`) containing SHA-256 `browser_binding_hash` | `10m` | Binds the OAuth callback strictly to the initiating browser session; prevents login CSRF and state fixation |
 | **OAuth Exchange Code** | High-entropy random opaque code | Postgres `auth_exchange_codes` table; exchanged via `POST` after callback redirect | `60s`, single-use | Consumed atomically on exchange; JWTs and refresh cookies are never placed in URL query strings or fragments |
-| **Email Signup OTP & Outbox** | 6-digit numeric OTP stored as HMAC-SHA256 digest | Transactional enqueue to Postgres `email_outbox`; sent asynchronously by `mailox-outbox-worker` via Resend | Short-lived OTP; durable outbox retries | Serialized with `pg_advisory_xact_lock`; Resend API key isolated to `worker.env` |
+| **Email Signup OTP & Outbox** | 6-digit numeric OTP stored as HMAC-SHA256 digest | Transactional enqueue to Postgres `email_outbox`; sent asynchronously by `mailox-outbox-worker` via Resend | Short-lived OTP; durable outbox retries | Serialized with `pg_advisory_xact_lock`; Resend API key isolated to `backend.env` / `worker.env` |
+
+### Unified `/login` UI & Resend Transactional Email Streams
+
+- **`/login` Authentication Tabs:** `mailox-web` renders unified **Sign in** and **Sign up** tabs on `/login` alongside **Google OAuth** (`GOOGLE_OAUTH_ENABLED`).
+- **Resend Outbound Senders (`alpha-home-01-mailox-resend-api-key`):**
+  - **OTP signup codes:** Sent from `Mailox <no-reply@mailox.me>` (`RESEND_FROM_EMAIL`).
+  - **Welcome emails:** Formatted welcome email with product feature highlights sent from `Mailox <welcome-no-reply@mailox.me>` (`RESEND_WELCOME_FROM_EMAIL`).
 
 ### Mandatory Security Invariants
 
@@ -96,6 +103,8 @@ Create **only** the secrets Mailox currently requires. Do not pre-create specula
 | `alpha-home-01-mailox-github-client-secret` | `when:GITHUB_OAUTH_ENABLED=true` | `backend.env` | GitHub OAuth client secret |
 | `alpha-home-01-mailox-hf-token` | `when:MAILOX_AI_ENABLED=true` | `ai.env` | Hugging Face API token (`mailox-ai`) |
 
+> **Google OAuth ID vs. Secret Boundary:** `GOOGLE_CLIENT_ID` is kept out of public Git via encrypted `deploy/ansible/group_vars/all/vault.yml` (`vault_google_client_id`, ignored via `.gitignore`), which Ansible renders into host `/opt/mailox/env/prod.env` and supplies alongside RAM-only `backend.env` (never `web.env`). `GOOGLE_CLIENT_SECRET` lives strictly in OCI Vault `alpha-vault-01` (`alpha-home-01-mailox-google-client-secret`) and is materialized into `backend.env` only when `GOOGLE_OAUTH_ENABLED=true`.
+
 #### Reserved Future DB Naming Pattern (Do Not Create Yet)
 
 When additional data stores are provisioned for Mailox in the future, follow `<server-name>-<app-name>-<db-tech>-password` (or `-api-key` where applicable):
@@ -136,8 +145,8 @@ Mailox uses **OCI Instance Principal authentication** (`oci.auth.signers.Instanc
 
 | File (in RAM-only runtime dir) | Consumed By | Secrets & Derived Values Included |
 |---|---|---|
-| `backend.env` | `mailox-backend` | Constructed `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and OAuth client secrets |
-| `worker.env` | `mailox-outbox-worker` | Constructed `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` |
+| `backend.env` | `mailox-backend` | Constructed `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and `GOOGLE_CLIENT_SECRET` (paired with `GOOGLE_CLIENT_ID` from `/opt/mailox/env/prod.env`) / GitHub OAuth secret |
+| `worker.env` | `mailox-outbox-worker` | Constructed `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP codes via `Mailox <no-reply@mailox.me>`, welcome emails via `Mailox <welcome-no-reply@mailox.me>`) |
 | `migrate.env` | `mailox-db` migration job | Constructed `POSTGRES_URL`, conditional `OWNER_PASSWORD_HASH` (`when_nonempty:OWNER_EMAIL`) |
 | `postgres.env` | PostgreSQL container | `POSTGRES_PASSWORD` (and non-secret DB user/name) |
 | `ai.env` | `mailox-ai` (when enabled) | Conditional `HF_TOKEN` (`when:MAILOX_AI_ENABLED=true`) |

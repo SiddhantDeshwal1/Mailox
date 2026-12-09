@@ -66,6 +66,11 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 - During secret materialization, [../../scripts/authentication/fetch-oci-secrets.py](../../scripts/authentication/fetch-oci-secrets.py) fetches `alpha-home-01-mailox-postgres-password`, URL-encodes the password, and constructs `POSTGRES_URL` dynamically (`postgresql://<user>:<encoded_password>@<host>:<port>/<db>`).
 - Never store a full `POSTGRES_URL` as a duplicate secret in OCI Vault.
 
+### Encrypted Ansible Vault (`GOOGLE_CLIENT_ID`) vs. OCI Vault (`GOOGLE_CLIENT_SECRET`)
+
+- `GOOGLE_CLIENT_ID` is kept out of public Git via encrypted `deploy/ansible/group_vars/all/vault.yml` (`vault_google_client_id`, excluded by `.gitignore`). Ansible renders `vault_google_client_id` into host `/opt/mailox/env/prod.env` on `alpha-home-01`, which is supplied to `mailox-backend` alongside RAM-only `backend.env` (never `web.env`).
+- `GOOGLE_CLIENT_SECRET` lives in OCI Vault `alpha-vault-01` under `alpha-home-01-mailox-google-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`) and is materialized only into RAM-only `backend.env`.
+
 ---
 
 ## 4. Runtime Fetching & RAM-Only Materialization
@@ -82,8 +87,8 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 
 | Target File | Consuming Unit / Job | Contents |
 |---|---|---|
-| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and OAuth secrets, non-secret backend settings |
-| `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY`, outbox worker config |
+| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and `GOOGLE_CLIENT_SECRET` (`alpha-home-01-mailox-google-client-secret`) / GitHub OAuth secret, paired with `GOOGLE_CLIENT_ID` from `/opt/mailox/env/prod.env` (powers `/login` Sign in / Sign up tabs and Google OAuth) |
+| `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP signup codes from `Mailox <no-reply@mailox.me>`; formatted welcome emails with product feature highlights from `Mailox <welcome-no-reply@mailox.me>`), outbox worker config |
 | `migrate.env` | `mailox-db` migration runner | `POSTGRES_URL`, conditional `OWNER_PASSWORD_HASH` |
 | `postgres.env` | PostgreSQL container | `POSTGRES_PASSWORD`, non-secret DB init variables |
 | `ai.env` | `mailox-ai` (when enabled) | Conditional `HF_TOKEN` |

@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 MANIFEST_PATH="${REPO_ROOT}/deploy/config/oci-secrets.json"
-VAULT_NAME="alpha-home-01-mailox-vault"
+VAULT_NAME="alpha-vault-01"
 SCOPE_OVERRIDE=""
 UPDATE_FLAG=""
 TARGET_FILTER="all"
@@ -17,7 +17,7 @@ Usage:
 
 Options:
   --manifest <path>     Path to oci-secrets.json (default: deploy/config/oci-secrets.json)
-  --vault-name <name>   OCI Vault display name (default: alpha-home-01-mailox-vault)
+  --vault-name <name>   OCI Vault display name (default: alpha-vault-01)
   --scope <scope>       Secret name scope prefix (default: manifest default_scope)
   --target <target>     Filter commands by target (all|postgres|backend|worker|migrate|ai)
   --required-only       Only print secrets with required == "always"

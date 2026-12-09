@@ -19,3 +19,4 @@ services/mailox-web/playwright-report/
 services/mailox-web/test-results/
 *.tsbuildinfo
 *.retry
+deploy/ansible/group_vars/all/vault.yml

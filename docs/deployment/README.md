@@ -40,10 +40,11 @@ Every **2 minutes**, a systemd timer on `alpha-home-01` invokes `/opt/mailox/bin
 
 Once `pull-deploy.sh` validates parity (or when an operator triggers deployment manually), `/opt/mailox/bin/deploy.sh` (`scripts/deployment/deploy.sh`) executes the following phases:
 
-1. **RAM-only secret injection**:
-   - Reads `alpha-home-01-mailox-*` secrets (including `alpha-home-01-mailox-postgres-password`) from `alpha-vault-01` strictly into RAM/tmpfs (`%t/mailox-pg` or in-memory process environment).
-   - **Never** writes secrets to persistent `.env` files on disk.
-   - **`mailox-web` stays 100% secret-free**: no Vault, database, or signing secrets are ever injected into `mailox-web`.
+1. **RAM-only secret injection & encrypted Ansible host config**:
+   - Ansible renders non-secret host config and encrypted `deploy/ansible/group_vars/all/vault.yml` values (such as `vault_google_client_id` for `GOOGLE_CLIENT_ID`, kept out of public Git via `.gitignore`) into `/opt/mailox/env/prod.env` on `alpha-home-01`.
+   - `deploy.sh` / `fetch-oci-secrets.py` reads `alpha-home-01-mailox-*` secrets (including `alpha-home-01-mailox-postgres-password`, `alpha-home-01-mailox-google-client-secret` for `GOOGLE_CLIENT_SECRET`, and `alpha-home-01-mailox-resend-api-key`) from `alpha-vault-01` strictly into RAM/tmpfs (`%t/mailox-pg` or RAM-backed `backend.env` / `worker.env` / `migrate.env`), combined with `/opt/mailox/env/prod.env` for `mailox-backend` and `mailox-outbox-worker`.
+   - **Never** writes OCI Vault secrets to persistent `.env` files on disk.
+   - **`mailox-web` stays 100% secret-free**: no Vault, database, OAuth, or signing secrets are ever injected into `mailox-web`.
 2. **Live PostgreSQL role password rotation**:
    - Synchronizes/rotates PostgreSQL role credentials inside `mailox-postgres` to match `alpha-vault-01` without restarting `mailox-postgres` or dropping active sessions unnecessarily.
 3. **Advisory-locked forward-only migrations**:
@@ -55,6 +56,11 @@ Once `pull-deploy.sh` validates parity (or when an operator triggers deployment 
 6. **Same-origin cutover & automatic rollback**:
    - Only after `healthcheck.sh` passes does `deploy.sh` promote the new revision onto production ports `127.0.0.1:8200` and `127.0.0.1:3002` behind Caddy (`mailox.me/healthz`, `mailox.me/api/v1/*`, UI).
    - If any phase fails (candidate health check, synthetic probe, role rotation, or post-cutover verification), `deploy.sh` aborts/cleans up candidate containers and automatically rolls back to the previous known-good revision.
+
+### Authentication & Transactional Email Runtime
+
+- **`/login` Experience:** Serves unified **Sign in** and **Sign up** tabs alongside **Google OAuth** (`GOOGLE_CLIENT_ID` via `/opt/mailox/env/prod.env` from encrypted `deploy/ansible/group_vars/all/vault.yml`, paired with `GOOGLE_CLIENT_SECRET` from `alpha-vault-01`).
+- **Resend Emails:** `mailox-outbox-worker` sends OTP signup codes from `Mailox <no-reply@mailox.me>` and formatted welcome emails with product feature highlights from `Mailox <welcome-no-reply@mailox.me>`.
 
 ---
 
