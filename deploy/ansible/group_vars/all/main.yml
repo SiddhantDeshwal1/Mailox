@@ -28,7 +28,8 @@ postgres_user: mailox
 
 cookie_secure: "true"
 resend_enabled: "true"
-google_oauth_enabled: "false"
+google_client_id: "{{ vault_google_client_id | default(lookup('env', 'GOOGLE_CLIENT_ID'), true) }}"
+google_oauth_enabled: "{{ vault_google_oauth_enabled | default('true' if (google_client_id | string | length > 0 and 'replace-with' not in (google_client_id | string)) else 'false', true) }}"
 github_oauth_enabled: "false"
 resend_from_email: "Mailox <no-reply@mailox.me>"
 resend_welcome_from_email: "Mailox <welcome-no-reply@mailox.me>"

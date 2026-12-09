@@ -10,3 +10,4 @@ vault_oci_compartment_ocid: "ocid1.compartment.oc1..replace-with-compartment-oci
 vault_oci_vault_ocid: "ocid1.vault.oc1.ap-mumbai-1..replace-with-vault-ocid"
 vault_ghcr_username: "replace-with-github-username"
 vault_ghcr_token: "replace-with-ghcr-read-packages-token"
+vault_google_client_id: "replace-with-google-oauth-client-id.apps.googleusercontent.com"
