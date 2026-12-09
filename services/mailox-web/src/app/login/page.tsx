@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { LoginForm } from "@/features/auth/LoginForm";
 
@@ -39,48 +39,48 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   const nextPath = sanitizeNextPath(rawNext);
 
   return (
-    <div className="flex min-h-screen flex-col bg-stone-50 text-zinc-900">
-      <header className="border-b border-stone-200/80 bg-white/80 backdrop-blur-xs">
-        <div className="mx-auto flex w-full max-w-5xl items-center justify-between px-6 py-4">
+    <div className="bg-paper text-ink flex min-h-screen flex-col">
+      <header className="border-hairline bg-card/80 border-b backdrop-blur-xs">
+        <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between px-4 sm:px-6">
           <Link
             href="/"
-            className="inline-flex items-center rounded-md focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+            className="focus-visible:ring-accent inline-flex items-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
           >
-            <BrandLogo />
+            <BrandLogo size="md" />
           </Link>
           <Link
             href="/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-zinc-600 transition-colors hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+            className="text-ink-secondary hover:text-ink focus-visible:ring-accent inline-flex items-center gap-2 rounded-md text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
           >
-            <ArrowRight className="h-3.5 w-3.5 rotate-180" aria-hidden="true" />
+            <ArrowLeft
+              className="h-4 w-4"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
             <span>Back to home</span>
           </Link>
         </div>
       </header>
 
-      <main className="flex flex-1 items-center justify-center px-6 py-12">
+      <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">
         <div className="w-full max-w-md space-y-6">
           <div className="space-y-2 text-center">
-            <p className="text-xs font-semibold tracking-widest text-teal-700 uppercase">
-              Workspace Access
-            </p>
-            <h1 className="text-2xl font-semibold tracking-tight text-zinc-950">
+            <h1 className="text-ink font-serif text-3xl font-normal tracking-[-0.02em]">
               Sign in to Mailox
             </h1>
-            <p className="text-sm text-zinc-600">
-              Enter your account credentials to open your inbox and AI triage
-              assistant.
+            <p className="text-ink-secondary text-sm">
+              Enter your workspace credentials to open your triaged inbox
             </p>
           </div>
 
-          <div className="rounded-2xl border border-stone-200/90 bg-white p-6 shadow-xs sm:p-8">
+          <div className="border-hairline bg-card rounded-xl border p-6 sm:p-8">
             <LoginForm nextPath={nextPath} />
           </div>
         </div>
       </main>
 
-      <footer className="border-t border-stone-200/70 py-5 text-center text-xs text-stone-500">
-        Mailox Editorial Workspace &middot; Protected local session
+      <footer className="border-hairline text-ink-muted border-t py-4 text-center text-xs">
+        Mailox workspace · Local session
       </footer>
     </div>
   );

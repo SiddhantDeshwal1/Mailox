@@ -54,10 +54,10 @@ export function LoginForm({ nextPath }: LoginFormProps) {
     const trimmedEmail = email.trim();
     const nextEmailError =
       !trimmedEmail || !EMAIL_PATTERN.test(trimmedEmail)
-        ? "Please enter a valid email address."
+        ? "Please enter a valid email address"
         : null;
     const nextPasswordError =
-      password.length === 0 ? "Please enter your password." : null;
+      password.length === 0 ? "Please enter your password" : null;
 
     setEmailError(nextEmailError);
     setPasswordError(nextPasswordError);
@@ -119,26 +119,28 @@ export function LoginForm({ nextPath }: LoginFormProps) {
       {serverError ? (
         <div
           role="alert"
-          className="flex items-start gap-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-sm text-red-800"
+          className="border-negative/25 bg-negative/5 text-negative flex items-start gap-3 rounded-lg border px-4 py-3 text-sm"
         >
           <AlertCircle
-            className="mt-0.5 h-4 w-4 shrink-0 text-red-600"
+            className="text-negative mt-0.5 h-4 w-4 shrink-0"
+            strokeWidth={1.5}
             aria-hidden="true"
           />
           <span>{serverError}</span>
         </div>
       ) : null}
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <label
           htmlFor="login-email"
-          className="block text-sm font-medium text-zinc-800"
+          className="text-ink block text-sm font-medium"
         >
           Email address
         </label>
         <div className="relative">
           <Mail
-            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-stone-400"
+            className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+            strokeWidth={1.5}
             aria-hidden="true"
           />
           <input
@@ -157,28 +159,28 @@ export function LoginForm({ nextPath }: LoginFormProps) {
             aria-invalid={Boolean(emailError)}
             aria-describedby={emailError ? "login-email-error" : undefined}
             disabled={isSubmitting}
-            className={`w-full rounded-lg border bg-white py-2.5 pr-3.5 pl-10 text-sm text-zinc-900 transition-colors placeholder:text-stone-400 focus:ring-2 focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50 disabled:text-stone-500 ${
+            className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 disabled:text-ink-muted h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
               emailError
-                ? "border-red-400 focus:border-red-500 focus:ring-red-200"
-                : "border-stone-300 focus:border-teal-600 focus:ring-teal-600/20"
+                ? "border-negative focus:border-negative focus:ring-negative/15"
+                : "border-hairline-strong focus:border-accent focus:ring-accent/15"
             }`}
           />
         </div>
         {emailError ? (
           <p
             id="login-email-error"
-            className="text-xs font-medium text-red-700"
+            className="text-negative text-xs font-medium"
           >
             {emailError}
           </p>
         ) : null}
       </div>
 
-      <div className="space-y-1.5">
+      <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <label
             htmlFor="login-password"
-            className="block text-sm font-medium text-zinc-800"
+            className="text-ink block text-sm font-medium"
           >
             Password
           </label>
@@ -187,14 +189,15 @@ export function LoginForm({ nextPath }: LoginFormProps) {
             disabled
             aria-disabled="true"
             title="Password reset is currently unavailable"
-            className="cursor-not-allowed text-xs font-medium text-stone-400"
+            className="text-ink-muted cursor-not-allowed text-xs font-medium"
           >
             Forgot password?
           </button>
         </div>
         <div className="relative">
           <Lock
-            className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-stone-400"
+            className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
+            strokeWidth={1.5}
             aria-hidden="true"
           />
           <input
@@ -215,17 +218,17 @@ export function LoginForm({ nextPath }: LoginFormProps) {
               passwordError ? "login-password-error" : undefined
             }
             disabled={isSubmitting}
-            className={`w-full rounded-lg border bg-white py-2.5 pr-3.5 pl-10 text-sm text-zinc-900 transition-colors placeholder:text-stone-400 focus:ring-2 focus:outline-none disabled:cursor-not-allowed disabled:bg-stone-50 disabled:text-stone-500 ${
+            className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 disabled:text-ink-muted h-10 w-full rounded-lg border pr-3 pl-10 text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
               passwordError
-                ? "border-red-400 focus:border-red-500 focus:ring-red-200"
-                : "border-stone-300 focus:border-teal-600 focus:ring-teal-600/20"
+                ? "border-negative focus:border-negative focus:ring-negative/15"
+                : "border-hairline-strong focus:border-accent focus:ring-accent/15"
             }`}
           />
         </div>
         {passwordError ? (
           <p
             id="login-password-error"
-            className="text-xs font-medium text-red-700"
+            className="text-negative text-xs font-medium"
           >
             {passwordError}
           </p>
@@ -235,42 +238,51 @@ export function LoginForm({ nextPath }: LoginFormProps) {
       <button
         type="submit"
         disabled={isSubmitting}
-        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white shadow-xs transition-colors hover:bg-teal-800 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-2 focus-visible:outline-none disabled:cursor-not-allowed disabled:bg-teal-700/70"
+        className="bg-accent hover:bg-accent-hover focus-visible:ring-accent inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-70"
       >
         {isSubmitting ? (
           <>
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            <Loader2
+              className="h-4 w-4 animate-spin"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
             <span>Signing in...</span>
           </>
         ) : (
           <>
             <span>Sign in</span>
-            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            <ArrowRight
+              className="h-4 w-4"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
           </>
         )}
       </button>
 
-      <div className="rounded-xl border border-stone-200 bg-stone-50/80 p-3.5">
-        <div className="flex items-start gap-2.5">
+      <div className="border-hairline bg-paper rounded-lg border p-4">
+        <div className="flex items-start gap-3">
           <ShieldCheck
-            className="mt-0.5 h-4 w-4 shrink-0 text-teal-700"
+            className="text-ink-muted mt-0.5 h-4 w-4 shrink-0"
+            strokeWidth={1.5}
             aria-hidden="true"
           />
-          <div className="space-y-2 text-xs leading-relaxed text-zinc-600">
-            <p className="font-medium text-zinc-800">
+          <div className="text-ink-secondary space-y-2 text-xs leading-relaxed">
+            <p className="text-ink font-medium">
               New account registration and password reset are currently
-              unavailable.
+              unavailable
             </p>
             <p>
               Sign in with a provisioned demo account to access your Mailox
-              inbox.
+              inbox
             </p>
             <div>
               <button
                 type="button"
                 disabled
                 aria-disabled="true"
-                className="cursor-not-allowed rounded-md border border-stone-200 bg-white px-2.5 py-1 text-xs font-medium text-stone-400"
+                className="border-hairline bg-card text-ink-muted cursor-not-allowed rounded-md border px-3 py-1 text-xs font-medium"
               >
                 Create account
               </button>

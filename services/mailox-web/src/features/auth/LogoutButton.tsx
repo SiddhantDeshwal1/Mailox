@@ -42,8 +42,8 @@ export function LogoutButton({
 
   const variantClasses =
     variant === "sidebar"
-      ? "flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-stone-200/70 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
-      : "inline-flex items-center gap-2 rounded-lg border border-stone-200 bg-white px-3 py-1.5 text-sm font-medium text-zinc-700 shadow-xs transition-colors hover:border-stone-300 hover:bg-stone-50 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60";
+      ? "flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium text-ink-secondary transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-raised/70 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+      : "inline-flex h-9 items-center gap-2 rounded-lg border border-hairline bg-card px-3 text-sm font-medium text-ink-secondary transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] hover:border-hairline-strong hover:bg-raised/40 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-60";
 
   const combinedClassName = [variantClasses, className]
     .filter(Boolean)
@@ -61,13 +61,18 @@ export function LogoutButton({
         <>
           <Loader2
             className="h-4 w-4 shrink-0 animate-spin"
+            strokeWidth={1.5}
             aria-hidden="true"
           />
           <span>Signing out...</span>
         </>
       ) : (
         <>
-          <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <LogOut
+            className="h-4 w-4 shrink-0"
+            strokeWidth={1.5}
+            aria-hidden="true"
+          />
           <span>Sign out</span>
         </>
       )}
