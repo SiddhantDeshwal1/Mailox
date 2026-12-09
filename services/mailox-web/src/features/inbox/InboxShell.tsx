@@ -151,11 +151,11 @@ export function InboxShell({
 
   function renderSidebarContent(isMobileDrawer: boolean) {
     return (
-      <div className="flex h-full flex-col bg-stone-100/70">
-        <div className="flex items-center justify-between border-b border-stone-200/80 px-4 py-4">
+      <div className="bg-sidebar flex h-full flex-col">
+        <div className="border-hairline flex h-14 shrink-0 items-center justify-between border-b px-4">
           <Link
             href="/inbox"
-            className="inline-flex items-center rounded-md focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+            className="focus-visible:ring-accent inline-flex items-center rounded-md focus-visible:ring-2 focus-visible:outline-none"
           >
             <BrandLogo size="sm" />
           </Link>
@@ -164,23 +164,27 @@ export function InboxShell({
               type="button"
               onClick={() => setMobileNavOpen(false)}
               aria-label="Close navigation"
-              className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-600 transition-colors hover:bg-stone-200/80 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+              className="text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
             >
-              <X className="h-4 w-4" aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
           ) : null}
         </div>
 
-        <div className="p-3">
+        <div className="px-3 pt-3 pb-1">
           <button
             type="button"
             disabled
             aria-disabled="true"
             title="Preview — backend not connected"
-            className="flex w-full cursor-not-allowed items-center justify-between gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-sm font-medium text-zinc-400 shadow-2xs"
+            className="border-hairline bg-card text-ink-muted flex h-9 w-full cursor-not-allowed items-center justify-between gap-2 rounded-lg border px-3 text-sm font-medium"
           >
             <span className="inline-flex items-center gap-2">
-              <PenSquare className="h-4 w-4" aria-hidden="true" />
+              <PenSquare
+                className="text-ink-muted h-4 w-4"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
               <span>Compose</span>
             </span>
             <PreviewBadge label="Preview" />
@@ -193,7 +197,7 @@ export function InboxShell({
           }
           className="flex-1 overflow-y-auto px-3 pb-4"
         >
-          <p className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wider text-stone-500 uppercase">
+          <p className="text-ink-muted px-3 pt-4 pb-2 text-xs font-medium">
             Categories
           </p>
           <ul className="space-y-0.5">
@@ -211,29 +215,26 @@ export function InboxShell({
                     type="button"
                     onClick={() => handleSelectCategory(category)}
                     aria-current={isActive ? "page" : undefined}
-                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none ${
+                    className={`focus-visible:ring-accent flex h-8 w-full items-center justify-between gap-2 rounded-lg border px-3 text-left text-sm transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none ${
                       isActive
-                        ? "bg-teal-50 font-semibold text-teal-900 ring-1 ring-teal-200/80"
-                        : "font-medium text-zinc-700 hover:bg-stone-200/60 hover:text-zinc-950"
+                        ? "border-hairline bg-card text-ink font-medium"
+                        : "text-ink-secondary hover:bg-raised/70 hover:text-ink border-transparent font-normal"
                     }`}
                   >
                     <span className="flex min-w-0 items-center gap-2.5">
                       <Icon
                         className={`h-4 w-4 shrink-0 ${
-                          isActive ? "text-teal-700" : "text-zinc-500"
+                          isActive ? "text-accent" : "text-ink-muted"
                         }`}
+                        strokeWidth={1.5}
                         aria-hidden="true"
                       />
                       <span className="truncate">{category}</span>
                     </span>
-                    <span className="flex shrink-0 items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                    <span className="flex shrink-0 items-center gap-2 font-mono text-xs tabular-nums">
                       {counts.unread > 0 ? (
                         <span
-                          className={`rounded-full px-1.5 py-0.25 font-semibold ${
-                            isActive
-                              ? "bg-teal-700 text-white"
-                              : "bg-teal-100 text-teal-800"
-                          }`}
+                          className="text-accent font-medium"
                           title={`${counts.unread} unread`}
                         >
                           {counts.unread}
@@ -241,7 +242,7 @@ export function InboxShell({
                       ) : null}
                       <span
                         className={
-                          isActive ? "text-teal-700/80" : "text-stone-400"
+                          isActive ? "text-ink-secondary" : "text-ink-muted"
                         }
                         title={`${counts.total} total`}
                       >
@@ -255,25 +256,25 @@ export function InboxShell({
           </ul>
         </nav>
 
-        <div className="space-y-2 border-t border-stone-200/80 p-3">
+        <div className="border-hairline space-y-2 border-t p-3">
           <Link
             href="/settings"
             onClick={() => setMobileNavOpen(false)}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-zinc-700 transition-colors hover:bg-stone-200/70 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+            className="text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
           >
-            <Settings className="h-4 w-4 text-zinc-500" aria-hidden="true" />
+            <Settings
+              className="text-ink-muted h-4 w-4"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
             <span>Settings</span>
           </Link>
 
           <LogoutButton variant="sidebar" />
 
-          <div className="rounded-lg border border-stone-200/80 bg-white/80 px-3 py-2">
-            <p className="text-[11px] font-medium text-stone-500">
-              Signed in as
-            </p>
-            <p className="truncate font-mono text-xs text-zinc-800">
-              {user.email}
-            </p>
+          <div className="border-hairline bg-card/80 rounded-lg border px-3 py-2">
+            <p className="text-ink-muted text-xs font-medium">Signed in as</p>
+            <p className="text-ink truncate font-mono text-xs">{user.email}</p>
           </div>
         </div>
       </div>
@@ -286,8 +287,8 @@ export function InboxShell({
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-stone-50 text-zinc-900 lg:h-screen lg:flex-row lg:overflow-hidden">
-      <aside className="hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r lg:border-stone-200">
+    <div className="bg-paper text-ink flex min-h-screen flex-col lg:h-screen lg:flex-row lg:overflow-hidden">
+      <aside className="lg:border-hairline lg:bg-sidebar hidden lg:flex lg:w-64 lg:shrink-0 lg:flex-col lg:border-r">
         {renderSidebarContent(false)}
       </aside>
 
@@ -299,45 +300,46 @@ export function InboxShell({
           aria-label="Category navigation drawer"
         >
           <div
-            className="fixed inset-0 bg-zinc-950/35 backdrop-blur-[1px]"
+            className="bg-ink/30 fixed inset-0"
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <div className="relative z-10 flex w-72 max-w-[85vw] flex-col border-r border-stone-200 bg-stone-100 shadow-xl">
+          <div className="border-hairline bg-sidebar relative z-10 flex w-72 max-w-[85vw] flex-col border-r shadow-lg">
             {renderSidebarContent(true)}
           </div>
         </div>
       ) : null}
 
       <div className="flex min-w-0 flex-1 flex-col lg:overflow-hidden">
-        <header className="flex items-center justify-between gap-3 border-b border-stone-200 bg-white px-4 py-3 sm:px-5">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
+        <header className="border-hairline bg-card flex h-14 shrink-0 items-center justify-between gap-2 border-b px-4 sm:gap-3 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open navigation"
               aria-expanded={mobileNavOpen}
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none lg:hidden"
+              className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none lg:hidden"
             >
-              <Menu className="h-4 w-4" aria-hidden="true" />
+              <Menu className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
             </button>
 
-            <div className="relative flex max-w-md flex-1 items-center">
+            <div className="border-hairline bg-paper flex h-9 max-w-md min-w-0 flex-1 items-center gap-2 rounded-lg border px-3">
               <Search
-                className="pointer-events-none absolute left-3 h-4 w-4 text-stone-400"
+                className="text-ink-muted h-4 w-4 shrink-0"
+                strokeWidth={1.5}
                 aria-hidden="true"
               />
               <input
                 type="search"
                 disabled
                 aria-label="Search messages (preview)"
-                placeholder="Search mail (preview)..."
+                placeholder="Search"
                 title="Preview — backend not connected"
-                className="w-full cursor-not-allowed rounded-lg border border-stone-200 bg-stone-50 py-1.5 pr-20 pl-9 text-sm text-zinc-500 placeholder:text-stone-400 focus:outline-none"
+                className="text-ink-muted placeholder:text-ink-muted min-w-0 flex-1 cursor-not-allowed bg-transparent text-sm focus:outline-none"
               />
-              <div className="absolute right-2">
+              <span className="hidden shrink-0 sm:inline-flex">
                 <PreviewBadge label="Preview" />
-              </div>
+              </span>
             </div>
           </div>
 
@@ -345,15 +347,19 @@ export function InboxShell({
             <Link
               href="/settings"
               aria-label="Settings"
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-stone-200 bg-white text-zinc-700 transition-colors hover:bg-stone-50 hover:text-zinc-950 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
+              className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-9 w-9 items-center justify-center rounded-lg border transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
             >
-              <Settings className="h-4 w-4" aria-hidden="true" />
+              <Settings
+                className="h-4 w-4"
+                strokeWidth={1.5}
+                aria-hidden="true"
+              />
             </Link>
-            <LogoutButton className="px-2.5 py-1.5 text-xs" />
+            <LogoutButton className="h-9 px-3 py-0 text-xs" />
           </div>
         </header>
 
-        <div className="flex gap-1.5 overflow-x-auto border-b border-stone-200 bg-white px-4 py-2.5 lg:hidden">
+        <div className="border-hairline bg-card flex gap-2 overflow-x-auto border-b px-4 py-2 lg:hidden">
           {MAIL_CATEGORIES.map((category) => {
             const counts = countsByCategory.get(category) ?? {
               total: 0,
@@ -366,16 +372,16 @@ export function InboxShell({
                 key={category}
                 type="button"
                 onClick={() => handleSelectCategory(category)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none ${
+                className={`focus-visible:ring-accent inline-flex h-8 shrink-0 items-center gap-2 rounded-lg border px-3 text-xs font-medium whitespace-nowrap transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none ${
                   isActive
-                    ? "border-teal-600 bg-teal-700 text-white"
-                    : "border-stone-200 bg-stone-50 text-zinc-700 hover:bg-stone-100"
+                    ? "border-accent bg-accent text-white"
+                    : "border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink"
                 }`}
               >
                 <span>{category}</span>
                 <span
-                  className={`font-mono text-[10px] tabular-nums ${
-                    isActive ? "text-teal-100" : "text-stone-500"
+                  className={`font-mono text-xs tabular-nums ${
+                    isActive ? "text-white/80" : "text-ink-muted"
                   }`}
                 >
                   {counts.total}
@@ -388,20 +394,20 @@ export function InboxShell({
         <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
           <section
             aria-label="Email list"
-            className="flex min-h-0 flex-col border-stone-200 bg-white lg:w-[400px] lg:shrink-0 lg:border-r xl:w-[430px]"
+            className="border-hairline bg-card flex min-h-0 flex-col lg:w-[400px] lg:shrink-0 lg:border-r xl:w-[420px]"
           >
-            <div className="flex items-center justify-between border-b border-stone-200/80 px-4 py-2.5">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-zinc-950">
+            <div className="border-hairline flex h-11 shrink-0 items-center justify-between border-b px-4">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-ink text-sm font-medium">
                   {activeCategory === "All" ? "All Mail" : activeCategory}
                 </h2>
-                <span className="font-mono text-xs text-stone-500 tabular-nums">
+                <span className="text-ink-muted font-mono text-xs tabular-nums">
                   {activeCounts.total}{" "}
                   {activeCounts.total === 1 ? "message" : "messages"}
                 </span>
               </div>
               {activeCounts.unread > 0 ? (
-                <span className="rounded-full bg-teal-50 px-2 py-0.5 text-[11px] font-medium text-teal-800 ring-1 ring-teal-200/80">
+                <span className="text-accent font-mono text-xs font-medium tabular-nums">
                   {activeCounts.unread} unread
                 </span>
               ) : null}
@@ -409,58 +415,64 @@ export function InboxShell({
 
             {filteredEmails.length === 0 ? (
               <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
-                <Inbox className="h-8 w-8 text-stone-300" aria-hidden="true" />
-                <p className="mt-3 text-sm font-medium text-zinc-700">
+                <Inbox
+                  className="text-ink-muted h-8 w-8"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <p className="text-ink mt-3 text-sm font-medium">
                   No messages in {activeCategory}
                 </p>
-                <p className="mt-1 text-xs text-stone-500">
-                  Select another category to view classified mail.
+                <p className="text-ink-muted mt-1 text-xs">
+                  Select another category to view classified mail
                 </p>
               </div>
             ) : (
-              <ul className="divide-y divide-stone-200/80 overflow-y-auto">
+              <ul className="divide-hairline divide-y overflow-y-auto">
                 {filteredEmails.map((email) => {
                   const isSelected = selectedEmail?.id === email.id;
 
                   return (
-                    <li key={email.id} className="relative">
+                    <li key={email.id}>
                       <div
-                        className={`group transition-colors ${
+                        className={`border-l-2 px-4 py-3 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                           isSelected
-                            ? "bg-teal-50/60"
-                            : "bg-white hover:bg-stone-50/90"
+                            ? "border-l-accent bg-raised/60"
+                            : "bg-card hover:bg-paper border-l-transparent"
                         }`}
                       >
                         <button
                           type="button"
                           onClick={() => handleSelectEmail(email)}
                           aria-pressed={isSelected}
-                          className="block w-full px-4 py-3.5 pr-11 text-left focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none focus-visible:ring-inset"
+                          className="focus-visible:ring-accent block w-full rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
                         >
                           <div className="flex items-center justify-between gap-2">
                             <div className="flex min-w-0 items-center gap-2">
-                              {email.unread ? (
-                                <span
-                                  className="h-2 w-2 shrink-0 rounded-full bg-teal-600"
-                                  aria-label="Unread"
-                                />
-                              ) : (
-                                <span
-                                  className="h-2 w-2 shrink-0 rounded-full bg-transparent"
-                                  aria-hidden="true"
-                                />
-                              )}
+                              <span className="flex h-4 w-2 shrink-0 items-center justify-center">
+                                {email.unread ? (
+                                  <span
+                                    className="bg-accent h-1.5 w-1.5 rounded-full"
+                                    aria-label="Unread"
+                                  />
+                                ) : (
+                                  <span
+                                    className="h-1.5 w-1.5 rounded-full bg-transparent"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                              </span>
                               <span
                                 className={`truncate text-sm ${
                                   email.unread
-                                    ? "font-semibold text-zinc-950"
-                                    : "font-medium text-zinc-700"
+                                    ? "text-ink font-semibold"
+                                    : "text-ink-secondary font-medium"
                                 }`}
                               >
                                 {email.senderName}
                               </span>
                             </div>
-                            <time className="shrink-0 font-mono text-[11px] text-stone-500">
+                            <time className="text-ink-muted shrink-0 font-mono text-xs tabular-nums">
                               {email.receivedAt}
                             </time>
                           </div>
@@ -468,37 +480,37 @@ export function InboxShell({
                           <p
                             className={`mt-1 truncate pl-4 text-sm ${
                               email.unread
-                                ? "font-semibold text-zinc-900"
-                                : "font-medium text-zinc-800"
+                                ? "text-ink font-semibold"
+                                : "text-ink-secondary font-medium"
                             }`}
                           >
                             {email.subject}
                           </p>
 
-                          <p className="mt-1 line-clamp-2 pl-4 text-xs leading-relaxed text-zinc-500">
+                          <p className="text-ink-muted mt-1 line-clamp-2 pl-4 text-xs leading-relaxed">
                             {email.preview}
                           </p>
-
-                          <div className="mt-2.5 flex items-center gap-2 pl-4">
-                            <CategoryBadge
-                              category={email.category}
-                              subcategory={email.subcategory}
-                              size="sm"
-                            />
-                          </div>
                         </button>
 
-                        <Link
-                          href={`/inbox/${email.id}`}
-                          aria-label={`Open ${email.subject} in full view`}
-                          title="Open full view"
-                          className="absolute right-2.5 bottom-3 inline-flex h-7 w-7 items-center justify-center rounded-md text-stone-400 transition-colors hover:bg-stone-200/70 hover:text-zinc-800 focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:outline-none"
-                        >
-                          <ExternalLink
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
+                        <div className="mt-2 flex items-center justify-between gap-2 pl-4">
+                          <CategoryBadge
+                            category={email.category}
+                            subcategory={email.subcategory}
+                            size="sm"
                           />
-                        </Link>
+                          <Link
+                            href={`/inbox/${email.id}`}
+                            aria-label={`Open ${email.subject} in full view`}
+                            title="Open full view"
+                            className="text-ink-muted hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+                          >
+                            <ExternalLink
+                              className="h-4 w-4"
+                              strokeWidth={1.5}
+                              aria-hidden="true"
+                            />
+                          </Link>
+                        </div>
                       </div>
                     </li>
                   );
@@ -509,7 +521,7 @@ export function InboxShell({
 
           <main
             aria-label="Email reading pane"
-            className="hidden min-h-0 flex-1 flex-col bg-white lg:flex"
+            className="bg-card hidden min-h-0 flex-1 flex-col lg:flex"
           >
             {selectedEmail ? (
               <EmailDetailView
@@ -519,15 +531,16 @@ export function InboxShell({
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center px-6 text-center">
                 <Inbox
-                  className="h-10 w-10 text-stone-300"
+                  className="text-ink-muted h-8 w-8"
+                  strokeWidth={1.5}
                   aria-hidden="true"
                 />
-                <p className="mt-3 text-sm font-medium text-zinc-700">
+                <p className="text-ink mt-3 text-sm font-medium">
                   Select a message to read
                 </p>
-                <p className="mt-1 text-xs text-stone-500">
-                  Choose any email from the list to inspect its AI
-                  classification and full content.
+                <p className="text-ink-muted mt-1 text-xs">
+                  Choose any email from the list to inspect classification and
+                  full content
                 </p>
               </div>
             )}
