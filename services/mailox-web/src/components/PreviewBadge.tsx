@@ -9,7 +9,7 @@ export function PreviewBadge({
 }: PreviewBadgeProps) {
   return (
     <span
-      className={`inline-flex items-center rounded border border-stone-200 bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-wider text-stone-600 uppercase ${className}`}
+      className={`border-hairline bg-paper text-ink-muted inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-xs font-normal ${className}`}
     >
       {label}
     </span>
