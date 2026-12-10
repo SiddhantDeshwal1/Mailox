@@ -5,6 +5,8 @@ Wants=network-online.target mailox-postgres.service
 
 [Service]
 Type=oneshot
+KillMode=process
+TimeoutStartSec=300
 Environment=HOME=/home/{{ mailox_user }}
 Environment=XDG_RUNTIME_DIR=%t
 Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=%t/bus
