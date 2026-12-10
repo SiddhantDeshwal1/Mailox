@@ -35,6 +35,8 @@ export interface AuthCapabilities {
   google_oauth_enabled: boolean;
   github_oauth_enabled: boolean;
   login_otp_required?: boolean;
+  gmail_connect_enabled?: boolean;
+  ai_enabled?: boolean;
 }
 
 export interface LoginOtpChallenge {

@@ -12,14 +12,14 @@ import {
 export const metadata: Metadata = {
   title: "Privacy Policy | Mailox",
   description:
-    "How Mailox handles account data, Google OAuth identity scopes, authentication cookies, one-time verification codes, and deletion requests.",
+    "How Mailox handles account data, Google OAuth scopes including optional gmail.modify access, Google API Services User Data Policy Limited Use compliance, AI processing, and deletion requests.",
   alternates: {
     canonical: "/privacy",
   },
   openGraph: {
     title: "Privacy Policy | Mailox",
     description:
-      "Privacy practices, Google OAuth scope disclosure, and session security details for Mailox (mailox.me).",
+      "Privacy practices, Google API Services Limited Use disclosure, and session security details for Mailox (mailox.me).",
     url: `${SITE_URL}/privacy`,
     siteName: "Mailox",
     type: "article",
@@ -34,7 +34,7 @@ export default function PrivacyPolicyPage() {
   return (
     <LegalDocumentShell
       title="Privacy Policy"
-      lead="This Privacy Policy explains what information Mailox collects when you visit mailox.me, sign in with email or Google, or inspect the workspace, and how that information is used, stored, and protected."
+      lead="This Privacy Policy explains what information Mailox collects when you visit mailox.me, sign in with email or Google, or connect a Gmail mailbox, and how that information is used, protected, and deleted."
       activeDocument="privacy"
       canonicalPath="/privacy"
       sections={PRIVACY_SECTIONS}
@@ -45,8 +45,8 @@ export default function PrivacyPolicyPage() {
         </h2>
         <p>
           Mailox (<span className="text-ink font-mono text-sm">{SITE_URL}</span>
-          ) is an email workspace and automated email classification web
-          application operated as an independent software service (contact:{" "}
+          ) is an intelligent email workspace and automated email classification
+          web application operated as an independent software service (contact:{" "}
           <a
             href={`mailto:${LEGAL_CONTACT_EMAIL}`}
             className="text-accent hover:text-accent-hover underline underline-offset-4"
@@ -57,8 +57,8 @@ export default function PrivacyPolicyPage() {
         </p>
         <p>
           This policy applies to all public pages, authentication flows,
-          transactional verification emails, and authenticated workspace routes
-          hosted under{" "}
+          transactional verification emails, optional connected Gmail mailbox
+          synchronization, and authenticated workspace routes hosted under{" "}
           <span className="text-ink font-mono text-sm">mailox.me</span>{" "}
           (including{" "}
           <span className="text-ink font-mono text-sm">www.mailox.me</span>,
@@ -72,8 +72,8 @@ export default function PrivacyPolicyPage() {
           2. Information We Collect
         </h2>
         <p>
-          Mailox collects only the account, verification, and security records
-          required to authenticate users and operate workspace sessions:
+          Mailox collects only the account, security, and user-authorized
+          mailbox records required to operate your workspace:
         </p>
         <ul className="marker:text-accent list-disc space-y-2.5 pl-5">
           <li>
@@ -82,8 +82,9 @@ export default function PrivacyPolicyPage() {
             </strong>{" "}
             Your email address (stored uniquely case-insensitively), display
             name (optional during signup or supplied by your OAuth provider),
-            active status, verification and onboarding email timestamps, and
-            default Personal workspace membership role.
+            active status, verification and onboarding email timestamps,
+            timezone/display preferences, and default Personal workspace
+            membership role.
           </li>
           <li>
             <strong className="text-ink font-medium">
@@ -112,7 +113,17 @@ export default function PrivacyPolicyPage() {
             and revocation timestamps, optional client IP address, and browser
             user-agent string. Temporary OAuth state records store PKCE
             verifiers, OIDC nonces, and browser-binding hashes until the sign-in
-            redirect completes or expires.
+            or mailbox-connection flow completes or expires.
+          </li>
+          <li>
+            <strong className="text-ink font-medium">
+              Connected Gmail Mailbox Data (only if you connect Gmail):
+            </strong>{" "}
+            When you explicitly authorize Gmail mailbox access, Mailox stores
+            encrypted OAuth credentials for your connected Gmail account along
+            with synced thread headers, sanitized message bodies, attachment
+            metadata, drafts, scheduled sends, and classification labels so your
+            workspace functions cleanly.
           </li>
           <li>
             <strong className="text-ink font-medium">
@@ -129,6 +140,7 @@ export default function PrivacyPolicyPage() {
         <h2 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em]">
           3. Google Sign-In &amp; API Data Usage
         </h2>
+
         <div className="border-hairline bg-paper rounded-xl border p-4 sm:p-5">
           <div className="flex items-start gap-3">
             <ShieldCheck
@@ -138,23 +150,86 @@ export default function PrivacyPolicyPage() {
             />
             <div className="space-y-2 text-sm leading-relaxed">
               <p className="text-ink font-medium">
-                Sign-In Identity Only — No Gmail Mailbox Access
+                Sign-In Identity Only — No Gmail Mailbox Access (Basic Login)
               </p>
               <p className="text-ink-secondary">
                 When you choose{" "}
                 <strong className="text-ink font-medium">
                   Continue with Google
                 </strong>{" "}
-                or link Google in Settings, Mailox uses Google OpenID Connect
-                with{" "}
+                or link Google solely for authentication, Mailox uses Google
+                OpenID Connect with{" "}
                 <code className="bg-raised text-ink rounded px-1.5 py-0.5 font-mono text-xs">
                   access_type=online
                 </code>{" "}
-                and requests only basic identity scopes. Mailox does{" "}
-                <strong className="text-ink font-medium">not</strong> request
-                Gmail API scopes and cannot read, modify, or send messages in
-                your Google mailbox.
+                and requests only basic identity scopes (
+                <code className="font-mono text-xs">openid email profile</code>
+                ). Basic sign-in does{" "}
+                <strong className="text-ink font-medium">not</strong> grant
+                Gmail mailbox access.
               </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="border-accent/25 bg-accent-soft/45 rounded-xl border p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <ShieldCheck
+              className="text-accent mt-0.5 h-5 w-5 shrink-0"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            <div className="space-y-2 text-sm leading-relaxed">
+              <p className="text-ink font-medium">
+                Google API Services User Data Policy (&ldquo;Limited Use&rdquo;)
+                — Optional Gmail Mailbox Connection
+              </p>
+              <p className="text-ink-secondary">
+                When you explicitly choose to connect your Gmail account inside
+                Mailox, Mailox requests consent for the{" "}
+                <code className="bg-card text-ink rounded px-1.5 py-0.5 font-mono text-xs">
+                  https://www.googleapis.com/auth/gmail.modify
+                </code>{" "}
+                scope. Mailox&apos;s use and transfer to any other app of
+                information received from Google APIs adheres strictly to the{" "}
+                <strong className="text-ink font-medium">
+                  Google API Services User Data Policy
+                </strong>
+                , including the{" "}
+                <strong className="text-ink font-medium">Limited Use</strong>{" "}
+                requirements:
+              </p>
+              <ul className="marker:text-accent text-ink-secondary list-disc space-y-1.5 pl-5">
+                <li>
+                  Gmail data is accessed strictly with your explicit{" "}
+                  <code className="font-mono text-xs">gmail.modify</code>{" "}
+                  consent and used{" "}
+                  <strong className="text-ink font-medium">only</strong> to
+                  provide user-facing email synchronization, search, folder and
+                  category organization, compose/reply/send features, and
+                  consented AI assistance requested by you.
+                </li>
+                <li>
+                  Gmail data is{" "}
+                  <strong className="text-ink font-medium">never sold</strong>,
+                  never used for targeted advertising, and{" "}
+                  <strong className="text-ink font-medium">
+                    never used to train generalized or public machine learning
+                    or AI models
+                  </strong>
+                  .
+                </li>
+                <li>
+                  Human access to Gmail data is prohibited unless explicitly
+                  authorized by you for support, required for security
+                  investigation, or required by applicable law.
+                </li>
+                <li>
+                  You may revoke access and delete stored Gmail tokens and
+                  synced mailbox data at any time by disconnecting the Gmail
+                  account in Settings / Connected Accounts.
+                </li>
+              </ul>
             </div>
           </div>
         </div>
@@ -216,6 +291,21 @@ export default function PrivacyPolicyPage() {
                   Shown inside your workspace profile and welcome email.
                 </td>
               </tr>
+              <tr>
+                <td className="text-ink px-4 py-3 font-mono text-xs whitespace-nowrap">
+                  gmail.modify
+                </td>
+                <td className="px-4 py-3">
+                  Mailbox messages, threads, labels, drafts, and attachments for
+                  an explicitly connected Gmail account
+                </td>
+                <td className="px-4 py-3">
+                  Synchronizes your inbox, applies triage actions (archive,
+                  star, trash, labels), sends user-composed messages, and powers
+                  user-consented classification or summaries. Tokens are
+                  encrypted at rest and deleted upon account disconnection.
+                </td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -223,14 +313,9 @@ export default function PrivacyPolicyPage() {
         <p>
           Mailox verifies Google ID tokens against Google&apos;s RS256 JWKS
           public keys and checks issuer, audience, expiration, and OIDC nonce
-          with PKCE S256 protection. Mailox does{" "}
-          <strong className="text-ink font-medium">not</strong> store Google
-          OAuth access tokens, Google refresh tokens, or raw ID tokens in its
-          database, never auto-merges a Google login onto an existing
-          password-registered account with the same email (collisions require
-          signed-in linking inside Settings), and never sells Google user data,
-          uses it for advertising, or transfers it to third parties to train AI
-          models.
+          with PKCE S256 protection. Basic authentication logins never
+          auto-merge onto existing password accounts with the same email
+          (collisions require signed-in linking inside Settings).
         </p>
       </section>
 
@@ -328,9 +413,19 @@ export default function PrivacyPolicyPage() {
             .
           </li>
           <li>
+            Synchronize, display, organize, compose, schedule, and send email
+            strictly for your connected Gmail account when you authorize{" "}
+            <code className="font-mono text-xs">gmail.modify</code>.
+          </li>
+          <li>
+            Provide user-consented AI classification, thread summaries, and
+            drafting assistance without training public or generalized models on
+            your mailbox data.
+          </li>
+          <li>
             Enforce security controls including login lockouts, OTP attempt and
-            daily rate caps, OAuth CSRF/PKCE checks, and refresh-token reuse
-            revocation.
+            daily rate caps, OAuth CSRF/PKCE checks, attachment safety checks,
+            HTML sanitization, and refresh-token reuse revocation.
           </li>
           <li>
             Send transactional verification and onboarding emails requested by
@@ -345,16 +440,17 @@ export default function PrivacyPolicyPage() {
         </h2>
         <p>
           Mailox does not sell or rent personal information. Data is processed
-          only through the infrastructure and authentication providers needed to
-          operate the service:
+          only through the infrastructure and providers needed to operate the
+          service:
         </p>
         <ul className="marker:text-accent list-disc space-y-2 pl-5">
           <li>
             <strong className="text-ink font-medium">
-              Google LLC (Google Identity / OAuth 2.0):
+              Google LLC (Google Identity &amp; Gmail API):
             </strong>{" "}
-            Exchanges authorization codes and supplies signed OIDC identity
-            claims when you sign in with or link Google.
+            Exchanges authorization codes, supplies signed OIDC identity claims,
+            and executes user-authorized Gmail sync and send requests under
+            Limited Use protections.
           </li>
           <li>
             <strong className="text-ink font-medium">
@@ -391,19 +487,23 @@ export default function PrivacyPolicyPage() {
           7. Security Controls &amp; Retention
         </h2>
         <p>
-          Mailox protects credentials and session artifacts using salted
+          Mailox protects credentials, tokens, and mailbox data using salted
           password hashing, HMAC-hashed OTP codes, PKCE S256 OAuth verification,
-          rotating refresh tokens with automatic family revocation on token
-          reuse, TLS encryption in transit via Caddy, and memory-only runtime
-          secret injection with zero secrets stored in the frontend service.
+          encrypted-at-rest Gmail OAuth credentials, rotating refresh tokens
+          with automatic family revocation on token reuse, isolated sandboxed
+          HTML message rendering with remote-image blocking by default, TLS
+          encryption in transit via Caddy, and memory-only runtime secret
+          injection with zero secrets stored in the frontend service.
         </p>
         <p>
-          Account records remain active until you request deletion. Refresh
-          sessions expire automatically after their configured lifetime (30 days
-          by default) or immediately upon sign out. Signup and login OTP
-          challenges expire after their configured short window (10 minutes by
-          default), and temporary OAuth state and exchange codes expire within
-          10 minutes and 60 seconds respectively.
+          Account records remain active until you request deletion. Synced Gmail
+          messages and encrypted tokens are deleted when you disconnect your
+          Gmail account or delete your Mailox account. Refresh sessions expire
+          automatically after their configured lifetime (30 days by default) or
+          immediately upon sign out. Signup and login OTP challenges expire
+          after their configured short window (10 minutes by default), and
+          temporary OAuth state and exchange codes expire within 10 minutes and
+          60 seconds respectively.
         </p>
       </section>
 
@@ -412,19 +512,16 @@ export default function PrivacyPolicyPage() {
         className="scroll-mt-24 space-y-3"
       >
         <h2 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em]">
-          8. Preview Workspace Notice
+          8. Workspace Modes &amp; AI Consent Controls
         </h2>
         <p>
-          In the current release of{" "}
-          <span className="text-ink font-mono text-sm">mailox.me</span>, the
-          authenticated Inbox view displays pre-seeded demonstration emails to
-          illustrate Mailox&apos;s 10-category classification layout, and
-          threshold/digest controls marked{" "}
-          <strong className="text-ink font-medium">Preview</strong> in Settings
-          are non-persistent UI previews. Mailox does not ingest, sync, or scan
-          external email accounts through the web workspace today. If live
-          mailbox ingestion or new OAuth scopes are introduced in a future
-          release, this Privacy Policy will be updated before activation.
+          When no Gmail account is connected—or when optional Gmail/AI
+          capabilities are disabled on an instance—Mailox clearly indicates
+          disconnected or preview states in the interface and does not access
+          external email accounts. Optional AI summarization and compose
+          assistance require explicit user consent in Settings or the
+          reader/composer prompt before any message content is processed for AI
+          features, and you may withdraw consent at any time.
         </p>
       </section>
 
@@ -438,7 +535,22 @@ export default function PrivacyPolicyPage() {
         <ul className="marker:text-accent list-disc space-y-2 pl-5">
           <li>
             <strong className="text-ink font-medium">
-              Unlink Google or GitHub OAuth:
+              Disconnect Gmail Mailbox Access:
+            </strong>{" "}
+            You can disconnect any linked Gmail account directly in{" "}
+            <Link
+              href="/settings"
+              className="text-accent hover:text-accent-hover underline underline-offset-4"
+            >
+              Settings
+            </Link>{" "}
+            (or revoke Mailox&apos;s access in your Google Account security
+            settings) to halt synchronization and delete stored Gmail OAuth
+            tokens and synced mailbox records.
+          </li>
+          <li>
+            <strong className="text-ink font-medium">
+              Unlink Google or GitHub Sign-In OAuth:
             </strong>{" "}
             Signed-in users can open{" "}
             <Link
@@ -447,9 +559,8 @@ export default function PrivacyPolicyPage() {
             >
               Settings → Manage connected accounts
             </Link>{" "}
-            to connect or disconnect an OAuth provider, provided at least one
-            other sign-in method (a password or another linked provider) remains
-            active so you are not locked out.
+            to connect or disconnect a sign-in provider, provided at least one
+            other sign-in method remains active so you are not locked out.
           </li>
           <li>
             <strong className="text-ink font-medium">
@@ -464,7 +575,8 @@ export default function PrivacyPolicyPage() {
             </strong>{" "}
             To request a copy of your stored account metadata, correct your
             display name, or permanently delete your Mailox account and all
-            associated workspace, OAuth identity, and session records, email{" "}
+            associated workspace, mailbox, OAuth identity, and session records,
+            email{" "}
             <a
               href={`mailto:${LEGAL_CONTACT_EMAIL}?subject=Mailox%20Data%20or%20Deletion%20Request`}
               className="text-accent hover:text-accent-hover underline underline-offset-4"

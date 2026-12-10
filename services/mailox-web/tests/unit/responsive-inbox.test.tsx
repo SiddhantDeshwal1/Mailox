@@ -1,9 +1,16 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { InboxShell } from "@/features/inbox/InboxShell";
 import type { AuthUser } from "@/lib/auth";
 import { MAIL_CATEGORIES, MOCK_EMAILS } from "@/lib/mock-data/emails";
+import { useMailStore } from "@/stores/mailStore";
 
 const mockPush = vi.fn();
 const mockReplace = vi.fn();
@@ -25,10 +32,19 @@ const TEST_USER: AuthUser = {
 };
 
 describe("InboxShell responsive inbox", () => {
+  const fetchMock = vi.fn();
+
   beforeEach(() => {
+    useMailStore.getState().reset();
     mockPush.mockReset();
     mockReplace.mockReset();
     mockRefresh.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it("renders user email, category filters, and AI category badges", () => {
@@ -148,5 +164,56 @@ describe("InboxShell responsive inbox", () => {
     expect(
       screen.getByRole("searchbox", { name: /search messages/i })
     ).toBeDisabled();
+  });
+
+  it("renders ConnectGmailCard when gmailConnectEnabled is true with no accounts and supports Continue in preview", async () => {
+    fetchMock.mockImplementation((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === "/api/v1/mail/accounts") {
+        return Promise.resolve(
+          new Response(JSON.stringify({ accounts: [] }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+      }
+      if (url.startsWith("/api/v1/mail/events")) {
+        return Promise.resolve(
+          new Response(null, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          })
+        );
+      }
+      return Promise.resolve(new Response("{}", { status: 200 }));
+    });
+
+    render(
+      <InboxShell
+        user={TEST_USER}
+        emails={MOCK_EMAILS}
+        gmailConnectEnabled
+        mailboxConnectStatus="scope_missing"
+      />
+    );
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /connect your gmail mailbox/i })
+      ).toBeInTheDocument();
+    });
+
+    expect(
+      screen.getByText(
+        /you stayed signed into mailox — gmail permission was declined/i
+      )
+    ).toBeInTheDocument();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /continue in preview/i })
+    );
+    expect(
+      screen.getByRole("region", { name: "Email list" })
+    ).toBeInTheDocument();
   });
 });

@@ -11,14 +11,14 @@ import {
 export const metadata: Metadata = {
   title: "Terms of Service | Mailox",
   description:
-    "Terms governing your access to and use of the Mailox web workspace, authentication endpoints, and preview features at mailox.me.",
+    "Terms governing your access to and use of the Mailox web workspace, authentication endpoints, optional Gmail integration, and AI features at mailox.me.",
   alternates: {
     canonical: "/terms",
   },
   openGraph: {
     title: "Terms of Service | Mailox",
     description:
-      "Terms of Service, acceptable use, and authentication rules for Mailox (mailox.me).",
+      "Terms of Service, acceptable use, Gmail integration rules, and authentication terms for Mailox (mailox.me).",
     url: `${SITE_URL}/terms`,
     siteName: "Mailox",
     type: "article",
@@ -33,7 +33,7 @@ export default function TermsOfServicePage() {
   return (
     <LegalDocumentShell
       title="Terms of Service"
-      lead="These Terms of Service govern your access to and use of Mailox at mailox.me, including workspace account creation, email and OAuth authentication, and the preview inbox interface."
+      lead="These Terms of Service govern your access to and use of Mailox at mailox.me, including workspace account creation, email and OAuth authentication, optional Gmail mailbox synchronization, and AI-assisted email workflows."
       activeDocument="terms"
       canonicalPath="/terms"
       sections={TERMS_SECTIONS}
@@ -46,8 +46,8 @@ export default function TermsOfServicePage() {
           By accessing{" "}
           <span className="text-ink font-mono text-sm">{SITE_URL}</span>,
           creating an account, signing in with email or a supported OAuth
-          provider, or otherwise using Mailox, you agree to be bound by these
-          Terms of Service and our{" "}
+          provider, connecting a Gmail mailbox, or otherwise using Mailox, you
+          agree to be bound by these Terms of Service and our{" "}
           <Link
             href="/privacy"
             className="text-accent hover:text-accent-hover underline underline-offset-4"
@@ -60,33 +60,35 @@ export default function TermsOfServicePage() {
 
       <section id="service-description" className="scroll-mt-24 space-y-3">
         <h2 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em]">
-          2. Service Description &amp; Preview Scope
+          2. Service Description &amp; Workspace Features
         </h2>
         <p>
-          Mailox provides an authenticated workspace interface demonstrating
-          automated email classification across ten core categories (Work,
-          Finance, Purchases, Travel, Education, Security, Social, Promotions,
-          Personal, and Spam) with subcategories and confidence indicators.
+          Mailox provides an authenticated email workspace featuring automated
+          classification across ten core categories (Work, Finance, Purchases,
+          Travel, Education, Security, Social, Promotions, Personal, and Spam)
+          with subcategories and confidence indicators.
         </p>
         <p>
-          In its current web release, Mailox operates as a workspace preview:
-          authenticated users can manage sign-in sessions and connected OAuth
-          identities while viewing demonstration sample messages in{" "}
+          Signed-in users can manage authentication sessions and connected OAuth
+          identities, connect an external Gmail account (with explicit{" "}
+          <code className="font-mono text-xs">gmail.modify</code> consent where
+          enabled) to synchronize threads, compose and schedule messages, manage
+          attachments, and configure triage and privacy preferences in{" "}
           <Link
             href="/inbox"
             className="text-accent hover:text-accent-hover underline underline-offset-4"
           >
             Inbox
           </Link>{" "}
-          and preview configuration controls in{" "}
+          and{" "}
           <Link
             href="/settings"
             className="text-accent hover:text-accent-hover underline underline-offset-4"
           >
             Settings
           </Link>
-          . Mailox does not act as a general-purpose email hosting provider or
-          sync external Gmail mailboxes over Gmail API scopes.
+          . Optional AI summarization and drafting features require your
+          explicit AI consent and remain subject to your review before sending.
         </p>
       </section>
 
@@ -103,7 +105,8 @@ export default function TermsOfServicePage() {
               Accurate Information:
             </strong>{" "}
             You must provide a valid email address that you own or are
-            authorized to use when registering or signing in.
+            authorized to use when registering, signing in, or connecting a
+            Gmail mailbox.
           </li>
           <li>
             <strong className="text-ink font-medium">
@@ -116,13 +119,14 @@ export default function TermsOfServicePage() {
           </li>
           <li>
             <strong className="text-ink font-medium">
-              OAuth Account Linking:
+              OAuth Account Linking &amp; Gmail Consent:
             </strong>{" "}
-            You may register with Google (or GitHub where enabled) or link an
-            OAuth provider from Settings. For account security, Mailox does not
-            automatically merge an unlinked OAuth login onto an existing account
-            that already uses the same email address; you must sign in to the
-            existing account first and link the provider intentionally.
+            You may register with Google (or GitHub where enabled), link an
+            OAuth sign-in provider from Settings, or separately authorize Gmail
+            mailbox access. For account security, Mailox does not automatically
+            merge an unlinked OAuth login onto an existing account that already
+            uses the same email address; you must sign in to the existing
+            account first and link the provider intentionally.
           </li>
           <li>
             <strong className="text-ink font-medium">
@@ -130,7 +134,7 @@ export default function TermsOfServicePage() {
             </strong>{" "}
             You are responsible for safeguarding your password, email inbox used
             to receive OTP codes, and signed-in browser sessions, and for
-            notifying{" "}
+            reviewing recipients and content before sending messages. Notify{" "}
             <a
               href={`mailto:${LEGAL_CONTACT_EMAIL}`}
               className="text-accent hover:text-accent-hover underline underline-offset-4"
@@ -152,21 +156,26 @@ export default function TermsOfServicePage() {
         </p>
         <ul className="marker:text-accent list-disc space-y-2 pl-5">
           <li>
+            Send unsolicited bulk email, spam, phishing messages, or malware
+            through connected accounts or Mailox compose/send endpoints.
+          </li>
+          <li>
             Trigger automated or high-volume verification code (OTP) requests to
             harass third-party email addresses or bypass per-email and per-IP
             rate limits.
           </li>
           <li>
             Attempt to probe, bypass, or defeat authentication controls, OAuth
-            state/PKCE bindings, refresh-token protections, or service isolation
-            boundaries.
+            state/PKCE bindings, refresh-token protections, HTML sanitization,
+            or service isolation boundaries.
           </li>
           <li>
-            Impersonate another individual or register using an email address
+            Impersonate another individual or register/connect an email account
             you do not control.
           </li>
           <li>
-            Use the service in violation of applicable laws or regulations.
+            Use the service in violation of applicable laws, anti-spam rules, or
+            provider terms.
           </li>
         </ul>
       </section>
@@ -176,12 +185,22 @@ export default function TermsOfServicePage() {
           5. Third-Party Services
         </h2>
         <p>
-          Mailox relies on third-party providers to verify identities and send
-          authentication emails, including Google OAuth (Google LLC), GitHub
-          OAuth (GitHub, Inc., when enabled), and Resend for transactional OTP
-          and onboarding email delivery. Your use of Google or GitHub sign-in is
+          Mailox relies on third-party providers to verify identities,
+          synchronize authorized mailboxes, and send transactional emails,
+          including Google OAuth and Gmail API (Google LLC), GitHub OAuth
+          (GitHub, Inc., when enabled), and Resend for transactional OTP and
+          onboarding email delivery. Your use of Google or GitHub services is
           also subject to the respective provider&apos;s terms and privacy
-          policies.
+          policies, and Mailox&apos;s handling of Google API data is strictly
+          governed by the Google API Services User Data Policy (Limited Use) as
+          detailed in our{" "}
+          <Link
+            href="/privacy"
+            className="text-accent hover:text-accent-hover underline underline-offset-4"
+          >
+            Privacy Policy
+          </Link>
+          .
         </p>
       </section>
 
@@ -193,8 +212,8 @@ export default function TermsOfServicePage() {
           The Mailox name, interface design, classification taxonomy, and
           application code belong to the Mailox operator and contributors,
           subject to any applicable open-source notices in the project
-          repository. You retain all rights to your own account email and
-          display name details provided to the service.
+          repository. You retain all rights to your own account details, email
+          content, drafts, and attachments processed through the service.
         </p>
       </section>
 
@@ -207,9 +226,9 @@ export default function TermsOfServicePage() {
         </h2>
         <p>
           You may stop using Mailox at any time, sign out to revoke your current
-          session, disconnect linked OAuth providers from Settings (while
-          retaining at least one active sign-in method), or request complete
-          account deletion by writing to{" "}
+          session, disconnect connected Gmail accounts or linked OAuth sign-in
+          providers from Settings, or request complete account deletion by
+          writing to{" "}
           <a
             href={`mailto:${LEGAL_CONTACT_EMAIL}`}
             className="text-accent hover:text-accent-hover underline underline-offset-4"
@@ -237,8 +256,9 @@ export default function TermsOfServicePage() {
           basis without warranties of any kind, whether express, implied, or
           statutory, including implied warranties of merchantability, fitness
           for a particular purpose, non-infringement, or uninterrupted
-          availability. Features labeled as sample or preview data are provided
-          solely for evaluation and interface demonstration.
+          availability. AI classifications, summaries, and draft suggestions may
+          occasionally be inaccurate and should be reviewed by you before acting
+          on or sending them.
         </p>
       </section>
 
