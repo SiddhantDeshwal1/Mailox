@@ -95,6 +95,7 @@ class Settings:
 
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
+    login_otp_required: bool = True
 
     otp_ttl_minutes: int = 10
     otp_max_attempts: int = 5
@@ -139,6 +140,11 @@ class Settings:
     def effective_otp_secret(self) -> str:
         """Return the HMAC secret used for signup OTP verification digests."""
         return self.otp_hmac_secret.strip() or self.jwt_secret
+
+    @property
+    def requires_login_otp(self) -> bool:
+        """Return True when login OTP verification should be enforced."""
+        return bool(self.login_otp_required and self.resend_enabled)
 
     def get_oauth_redirect_uri(self, provider: str, *, intent: str = "authenticate") -> str:
         """Resolve the callback URI for the requested OAuth provider and intent."""
@@ -197,6 +203,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         cookie_domain=cookie_domain,
         login_max_attempts=_parse_int(source.get("LOGIN_MAX_ATTEMPTS"), 5, minimum=1),
         login_lockout_minutes=_parse_int(source.get("LOGIN_LOCKOUT_MINUTES"), 15, minimum=1),
+        login_otp_required=_parse_bool(source.get("LOGIN_OTP_REQUIRED"), default=True),
         otp_ttl_minutes=_parse_int(source.get("OTP_TTL_MINUTES"), 10, minimum=1),
         otp_max_attempts=_parse_int(source.get("OTP_MAX_ATTEMPTS"), 5, minimum=1),
         otp_resend_cooldown_seconds=_parse_int(
@@ -270,6 +277,9 @@ def validate_runtime_settings(settings: Settings) -> None:
             len(settings.otp_hmac_secret) < 32 or is_placeholder_secret(settings.otp_hmac_secret)
         ):
             errors.append("OTP_HMAC_SECRET must be >= 32 chars and non-placeholder in production")
+
+        if settings.login_otp_required and not settings.resend_enabled:
+            errors.append("LOGIN_OTP_REQUIRED=true requires RESEND_ENABLED=true in production")
 
     if settings.resend_enabled and is_placeholder_secret(settings.resend_api_key):
         errors.append(

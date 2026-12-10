@@ -7,7 +7,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from app.security import verify_signup_otp
+from app.security import (
+    hash_login_otp,
+    verify_signup_otp,
+)
+from app.security import (
+    verify_login_otp as _verify_login_otp,
+)
 
 
 class AuthRepositoryError(Exception):
@@ -432,22 +438,35 @@ def acquire_email_advisory_lock(conn: Any, email_lower: str) -> None:
         )
 
 
+def acquire_login_advisory_lock(conn: Any, user_id: str) -> None:
+    """Acquire a transaction-scoped PostgreSQL advisory lock for a user's login challenges."""
+    with conn.cursor() as cur:
+        cur.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+            (f"login:{user_id}",),
+        )
+
+
 def _enforce_otp_rate_limits(
     conn: Any,
     *,
+    table_name: str = "signup_challenges",
     email_lower: str,
     ip_address: str,
     cooldown_seconds: int,
     daily_email_cap: int,
     daily_ip_cap: int,
 ) -> None:
+    if table_name not in {"signup_challenges", "login_challenges"}:
+        raise ValueError(f"Unsupported OTP challenge table: {table_name}")
+
     with conn.cursor() as cur:
         cur.execute(
-            """
+            f"""
             SELECT
                 COALESCE(SUM(1 + resend_count), 0) AS email_count,
                 MAX(last_sent_at) AS last_sent_at
-            FROM signup_challenges
+            FROM {table_name}
             WHERE LOWER(email) = %s
               AND created_at > NOW() - INTERVAL '24 hours'
             """,
@@ -478,9 +497,9 @@ def _enforce_otp_rate_limits(
 
         if ip_address:
             cur.execute(
-                """
+                f"""
                 SELECT COALESCE(SUM(1 + resend_count), 0) AS ip_count
-                FROM signup_challenges
+                FROM {table_name}
                 WHERE ip_address = %s
                   AND created_at > NOW() - INTERVAL '24 hours'
                 """,
@@ -547,6 +566,8 @@ def _create_user_workspace_bundle(
     welcome_html: str,
     welcome_text: str,
     outbox_max_attempts: int = 5,
+    mark_welcome_sent: bool = True,
+    enqueue_welcome: bool = True,
 ) -> dict[str, Any]:
     """Atomically provision user, credential, org, Personal workspace, and welcome outbox."""
     user_id = str(uuid.uuid4())
@@ -561,10 +582,12 @@ def _create_user_workspace_bundle(
     with conn.cursor() as cur:
         cur.execute(
             """
-            INSERT INTO users (id, email, display_name, is_active, email_verified_at)
-            VALUES (%s, %s, %s, TRUE, NOW())
+            INSERT INTO users (
+                id, email, display_name, is_active, email_verified_at, welcome_sent_at
+            )
+            VALUES (%s, %s, %s, TRUE, NOW(), CASE WHEN %s THEN NOW() ELSE NULL END)
             """,
-            (user_id, email_lower, display_name),
+            (user_id, email_lower, display_name, mark_welcome_sent),
         )
         if password_hash is not None:
             cur.execute(
@@ -596,18 +619,20 @@ def _create_user_workspace_bundle(
             (workspace_id, user_id),
         )
 
-    outbox_id = _enqueue_outbox_email(
-        conn,
-        idempotency_key=f"welcome:{user_id}",
-        kind="welcome",
-        from_email=welcome_from_email,
-        to_email=email_lower,
-        subject=welcome_subject,
-        html_body=welcome_html,
-        text_body=welcome_text,
-        user_id=user_id,
-        max_attempts=outbox_max_attempts,
-    )
+    outbox_id: str | None = None
+    if enqueue_welcome:
+        outbox_id = _enqueue_outbox_email(
+            conn,
+            idempotency_key=f"welcome:{user_id}",
+            kind="welcome",
+            from_email=welcome_from_email,
+            to_email=email_lower,
+            subject=welcome_subject,
+            html_body=welcome_html,
+            text_body=welcome_text,
+            user_id=user_id,
+            max_attempts=outbox_max_attempts,
+        )
 
     return {
         "user_id": user_id,
@@ -985,7 +1010,386 @@ def verify_signup_otp_and_create_account(
             welcome_html=welcome_html,
             welcome_text=welcome_text,
             outbox_max_attempts=outbox_max_attempts,
+            mark_welcome_sent=True,
+            enqueue_welcome=True,
         )
+
+
+def start_login_otp(
+    conn: Any,
+    *,
+    challenge_id: str,
+    user_id: str,
+    org_id: str,
+    workspace_id: str,
+    email: str,
+    auth_method: str,
+    challenge_token_hash: str,
+    otp_hash: str,
+    ip_address: str,
+    user_agent: str | None,
+    ttl_minutes: int,
+    max_attempts: int,
+    cooldown_seconds: int,
+    daily_email_cap: int,
+    daily_ip_cap: int,
+    from_email: str,
+    otp_subject: str,
+    otp_html: str,
+    otp_text: str,
+    outbox_max_attempts: int = 5,
+) -> dict[str, Any]:
+    """Create a pending login OTP challenge and enqueue its delivery atomically under lock."""
+    email_lower = email.strip().lower()
+    with conn.transaction():
+        acquire_login_advisory_lock(conn, user_id)
+        _enforce_otp_rate_limits(
+            conn,
+            table_name="login_challenges",
+            email_lower=email_lower,
+            ip_address=ip_address,
+            cooldown_seconds=cooldown_seconds,
+            daily_email_cap=daily_email_cap,
+            daily_ip_cap=daily_ip_cap,
+        )
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE login_challenges
+                SET invalidated_at = NOW(),
+                    updated_at = NOW()
+                WHERE user_id = %s
+                  AND consumed_at IS NULL
+                  AND invalidated_at IS NULL
+                """,
+                (user_id,),
+            )
+            cur.execute(
+                """
+                INSERT INTO login_challenges (
+                    id, user_id, org_id, workspace_id, email, auth_method,
+                    challenge_token_hash, otp_hash, attempts, max_attempts,
+                    expires_at, resend_count, last_sent_at, resend_available_at,
+                    ip_address, user_agent
+                )
+                VALUES (
+                    %s, %s, %s, %s, %s, %s,
+                    %s, %s, 0, %s,
+                    NOW() + make_interval(mins => %s), 0, NOW(), NOW() + make_interval(secs => %s),
+                    %s, %s
+                )
+                """,
+                (
+                    challenge_id,
+                    user_id,
+                    org_id,
+                    workspace_id,
+                    email_lower,
+                    auth_method,
+                    challenge_token_hash,
+                    otp_hash,
+                    max_attempts,
+                    ttl_minutes,
+                    cooldown_seconds,
+                    ip_address,
+                    user_agent,
+                ),
+            )
+
+        outbox_id = _enqueue_outbox_email(
+            conn,
+            idempotency_key=f"login-otp:{challenge_id}:0",
+            kind="login_otp",
+            from_email=from_email,
+            to_email=email_lower,
+            subject=otp_subject,
+            html_body=otp_html,
+            text_body=otp_text,
+            user_id=user_id,
+            max_attempts=outbox_max_attempts,
+        )
+        return {"sent": True, "challenge_id": challenge_id, "outbox_id": outbox_id}
+
+
+def resend_login_otp(
+    conn: Any,
+    *,
+    challenge_token_hash: str,
+    new_otp: str,
+    otp_secret: str,
+    ip_address: str,
+    ttl_minutes: int,
+    cooldown_seconds: int,
+    daily_email_cap: int,
+    daily_ip_cap: int,
+    from_email: str,
+    otp_email_builder: Any,
+    outbox_max_attempts: int = 5,
+) -> dict[str, Any]:
+    """Rotate and re-enqueue an active login OTP challenge under advisory lock."""
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    id::text,
+                    user_id::text,
+                    email,
+                    auth_method,
+                    resend_count
+                FROM login_challenges
+                WHERE challenge_token_hash = %s
+                  AND consumed_at IS NULL
+                  AND invalidated_at IS NULL
+                  AND expires_at > NOW()
+                FOR UPDATE
+                """,
+                (challenge_token_hash,),
+            )
+            row = cur.fetchone()
+
+        if row is None:
+            raise OtpInvalidOrExpiredError(
+                "OTP_INVALID_OR_EXPIRED",
+                "Sign-in verification session is invalid or has expired",
+            )
+
+        acquire_login_advisory_lock(conn, row["user_id"])
+        email_lower = row["email"].strip().lower()
+        _enforce_otp_rate_limits(
+            conn,
+            table_name="login_challenges",
+            email_lower=email_lower,
+            ip_address=ip_address,
+            cooldown_seconds=cooldown_seconds,
+            daily_email_cap=daily_email_cap,
+            daily_ip_cap=daily_ip_cap,
+        )
+
+        new_otp_hash = hash_login_otp(row["email"], row["id"], new_otp, otp_secret)
+        otp_subject, otp_html, otp_text = otp_email_builder(
+            row["email"],
+            new_otp,
+            row["auth_method"],
+        )
+        new_resend_count = int(row["resend_count"]) + 1
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE login_challenges
+                SET otp_hash = %s,
+                    attempts = 0,
+                    resend_count = %s,
+                    expires_at = NOW() + make_interval(mins => %s),
+                    last_sent_at = NOW(),
+                    resend_available_at = NOW() + make_interval(secs => %s),
+                    ip_address = %s,
+                    updated_at = NOW()
+                WHERE id = %s
+                """,
+                (
+                    new_otp_hash,
+                    new_resend_count,
+                    ttl_minutes,
+                    cooldown_seconds,
+                    ip_address,
+                    row["id"],
+                ),
+            )
+
+        outbox_id = _enqueue_outbox_email(
+            conn,
+            idempotency_key=f"login-otp:{row['id']}:{new_resend_count}",
+            kind="login_otp",
+            from_email=from_email,
+            to_email=email_lower,
+            subject=otp_subject,
+            html_body=otp_html,
+            text_body=otp_text,
+            user_id=row["user_id"],
+            max_attempts=outbox_max_attempts,
+        )
+        return {
+            "sent": True,
+            "challenge_id": row["id"],
+            "resend_count": new_resend_count,
+            "outbox_id": outbox_id,
+        }
+
+
+def verify_login_otp(
+    conn: Any,
+    *,
+    challenge_token_hash: str,
+    otp: str,
+    otp_secret: str,
+    welcome_from_email: str,
+    welcome_subject_builder: Any,
+    welcome_body_builder: Any,
+    outbox_max_attempts: int = 5,
+) -> dict[str, Any]:
+    """Verify login OTP, reset lockout counters, and claim deferred welcome email if unsent."""
+    with conn.transaction():
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT
+                    id::text,
+                    user_id::text,
+                    org_id::text,
+                    workspace_id::text,
+                    email,
+                    auth_method,
+                    otp_hash,
+                    attempts,
+                    max_attempts,
+                    expires_at
+                FROM login_challenges
+                WHERE challenge_token_hash = %s
+                  AND consumed_at IS NULL
+                  AND invalidated_at IS NULL
+                FOR UPDATE
+                """,
+                (challenge_token_hash,),
+            )
+            record = cur.fetchone()
+
+        if record is None:
+            raise OtpInvalidOrExpiredError(
+                "OTP_INVALID_OR_EXPIRED",
+                "Sign-in verification session is invalid or has expired",
+            )
+
+        expires_at = record["expires_at"]
+        if expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=UTC)
+        if expires_at <= datetime.now(UTC):
+            raise OtpInvalidOrExpiredError(
+                "OTP_INVALID_OR_EXPIRED",
+                "Sign-in verification session is invalid or has expired",
+            )
+
+        attempts = int(record["attempts"])
+        max_attempts = int(record["max_attempts"])
+        if attempts >= max_attempts:
+            raise OtpMaxAttemptsError(
+                "OTP_MAX_ATTEMPTS",
+                "Maximum verification attempts exceeded; please request a new code",
+            )
+
+        if not _verify_login_otp(
+            record["email"],
+            record["id"],
+            otp,
+            record["otp_hash"],
+            otp_secret,
+        ):
+            new_attempts = attempts + 1
+            with conn.cursor() as cur:
+                if new_attempts >= max_attempts:
+                    cur.execute(
+                        """
+                        UPDATE login_challenges
+                        SET attempts = %s, invalidated_at = NOW(), updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (new_attempts, record["id"]),
+                    )
+                else:
+                    cur.execute(
+                        """
+                        UPDATE login_challenges
+                        SET attempts = %s, updated_at = NOW()
+                        WHERE id = %s
+                        """,
+                        (new_attempts, record["id"]),
+                    )
+            # Commit incremented attempt count before raising domain error.
+            conn.commit()
+            if new_attempts >= max_attempts:
+                raise OtpMaxAttemptsError(
+                    "OTP_MAX_ATTEMPTS",
+                    "Maximum verification attempts exceeded; please request a new code",
+                )
+            raise OtpInvalidError("OTP_INVALID", "Invalid verification code")
+
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE login_challenges
+                SET consumed_at = NOW(), updated_at = NOW()
+                WHERE id = %s
+                """,
+                (record["id"],),
+            )
+
+        user_ctx = get_user_with_workspace_by_id(
+            conn,
+            record["user_id"],
+            workspace_id=record["workspace_id"],
+            org_id=record["org_id"],
+        )
+        if user_ctx is None:
+            raise OtpInvalidOrExpiredError(
+                "OTP_INVALID_OR_EXPIRED",
+                "Sign-in verification session is invalid or has expired",
+            )
+
+        welcome_outbox_id: str | None = None
+        if user_ctx.get("is_active", False):
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    UPDATE user_credentials
+                    SET failed_attempts = 0,
+                        locked_until = NULL,
+                        updated_at = NOW()
+                    WHERE user_id = %s
+                      AND (failed_attempts <> 0 OR locked_until IS NOT NULL)
+                    """,
+                    (record["user_id"],),
+                )
+                cur.execute(
+                    """
+                    UPDATE users
+                    SET welcome_sent_at = NOW()
+                    WHERE id = %s
+                      AND welcome_sent_at IS NULL
+                    RETURNING display_name, email
+                    """,
+                    (record["user_id"],),
+                )
+                claimed_welcome = cur.fetchone()
+
+            if claimed_welcome is not None:
+                welcome_name = (
+                    claimed_welcome.get("display_name") or ""
+                ).strip() or claimed_welcome["email"].split("@")[0]
+                welcome_subject = welcome_subject_builder(welcome_name)
+                welcome_html, welcome_text = welcome_body_builder(
+                    claimed_welcome["email"],
+                    welcome_name,
+                )
+                welcome_outbox_id = _enqueue_outbox_email(
+                    conn,
+                    idempotency_key=f"welcome:{record['user_id']}",
+                    kind="welcome",
+                    from_email=welcome_from_email,
+                    to_email=claimed_welcome["email"].strip().lower(),
+                    subject=welcome_subject,
+                    html_body=welcome_html,
+                    text_body=welcome_text,
+                    user_id=record["user_id"],
+                    max_attempts=outbox_max_attempts,
+                )
+
+        return {
+            **user_ctx,
+            "welcome_outbox_id": welcome_outbox_id,
+            "auth_method": record["auth_method"],
+        }
 
 
 def create_oauth_state(
@@ -1119,6 +1523,8 @@ def create_user_with_oauth_identity(
     welcome_html: str,
     welcome_text: str,
     outbox_max_attempts: int = 5,
+    mark_welcome_sent: bool = True,
+    enqueue_welcome: bool = True,
 ) -> dict[str, Any]:
     """Atomically create a new user, Personal workspace, OAuth identity, and welcome outbox."""
     email_lower = email.strip().lower()
@@ -1133,6 +1539,8 @@ def create_user_with_oauth_identity(
             welcome_html=welcome_html,
             welcome_text=welcome_text,
             outbox_max_attempts=outbox_max_attempts,
+            mark_welcome_sent=mark_welcome_sent,
+            enqueue_welcome=enqueue_welcome,
         )
         with conn.cursor() as cur:
             cur.execute(

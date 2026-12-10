@@ -25,11 +25,13 @@ from app.security import (
     decode_access_token,
     generate_browser_binding_token,
     generate_exchange_code,
+    generate_login_challenge_token,
     generate_oauth_nonce,
     generate_oauth_state,
     generate_otp_code,
     generate_pkce_pair,
     generate_refresh_token,
+    hash_login_otp,
     hash_password,
     hash_signup_otp,
     hash_token,
@@ -59,6 +61,13 @@ def _validate_password_policy(password: str) -> str:
     if len(password) > 128:
         raise ValueError("Password must not exceed 128 characters")
     return password
+
+
+def _validate_otp_code(value: str) -> str:
+    cleaned = value.strip()
+    if not _OTP_RE.match(cleaned):
+        raise ValueError("Verification code must be a 6-digit numeric string")
+    return cleaned
 
 
 class LoginRequest(BaseModel):
@@ -128,10 +137,7 @@ class SignupVerifyRequest(BaseModel):
     @field_validator("otp")
     @classmethod
     def validate_otp(cls, value: str) -> str:
-        cleaned = value.strip()
-        if not _OTP_RE.match(cleaned):
-            raise ValueError("Verification code must be a 6-digit numeric string")
-        return cleaned
+        return _validate_otp_code(value)
 
     @field_validator("password")
     @classmethod
@@ -139,6 +145,28 @@ class SignupVerifyRequest(BaseModel):
         if value is None:
             return None
         return _validate_password_policy(value)
+
+
+class LoginResendRequest(BaseModel):
+    """Payload to resend a pending login 2FA OTP code."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_token: str = Field(min_length=16, max_length=256)
+
+
+class LoginVerifyRequest(BaseModel):
+    """Payload to verify a 6-digit login 2FA OTP and establish a session."""
+
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    challenge_token: str = Field(min_length=16, max_length=256)
+    otp: str = Field(validation_alias=AliasChoices("otp", "code"))
+
+    @field_validator("otp")
+    @classmethod
+    def validate_otp(cls, value: str) -> str:
+        return _validate_otp_code(value)
 
 
 class OAuthExchangeRequest(BaseModel):
@@ -444,6 +472,70 @@ def _try_deliver_outbox_immediately(
                 resend_client.close()
 
 
+def _initiate_login_otp_challenge(
+    conn: Any,
+    request: Request,
+    user_ctx: dict[str, Any],
+    settings: Settings,
+    *,
+    auth_method: str,
+) -> dict[str, Any]:
+    """Create a login 2FA OTP challenge, enqueue email, and attempt immediate delivery."""
+    challenge_id = str(uuid.uuid4())
+    raw_challenge_token = generate_login_challenge_token()
+    otp = generate_otp_code()
+    otp_hash = hash_login_otp(user_ctx["email"], challenge_id, otp, settings.effective_otp_secret)
+    subject, html_body, text_body = email_service.build_login_otp_email(
+        user_ctx["email"],
+        otp,
+        settings.otp_ttl_minutes,
+        auth_method=auth_method,
+    )
+
+    try:
+        result = repository.start_login_otp(
+            conn,
+            challenge_id=challenge_id,
+            user_id=user_ctx["user_id"],
+            org_id=user_ctx["org_id"],
+            workspace_id=user_ctx["workspace_id"],
+            email=user_ctx["email"],
+            auth_method=auth_method,
+            challenge_token_hash=hash_token(raw_challenge_token),
+            otp_hash=otp_hash,
+            ip_address=_get_client_ip(request, settings),
+            user_agent=request.headers.get("user-agent"),
+            ttl_minutes=settings.otp_ttl_minutes,
+            max_attempts=settings.otp_max_attempts,
+            cooldown_seconds=settings.otp_resend_cooldown_seconds,
+            daily_email_cap=settings.otp_daily_email_cap,
+            daily_ip_cap=settings.otp_daily_ip_cap,
+            from_email=settings.resend_from_email,
+            otp_subject=subject,
+            otp_html=html_body,
+            otp_text=text_body,
+            outbox_max_attempts=settings.outbox_max_attempts,
+        )
+    except repository.RateLimitError as exc:
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+        raise _error_response(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            exc.code,
+            exc.message,
+            headers=headers,
+        ) from exc
+
+    _try_deliver_outbox_immediately(conn, settings, result.get("outbox_id"))
+    return {
+        "status": "otp_required",
+        "challenge_token": raw_challenge_token,
+        "email": user_ctx["email"],
+        "auth_method": auth_method,
+        "resend_cooldown_seconds": settings.otp_resend_cooldown_seconds,
+        "expires_in_seconds": settings.otp_ttl_minutes * 60,
+    }
+
+
 @router.get("/capabilities")
 def get_capabilities(
     response: Response,
@@ -455,10 +547,11 @@ def get_capabilities(
         "email_signup_enabled": settings.resend_enabled,
         "google_oauth_enabled": settings.google_oauth_enabled,
         "github_oauth_enabled": settings.github_oauth_enabled,
+        "login_otp_required": settings.requires_login_otp,
     }
 
 
-@router.post("/login")
+@router.post("/login", response_model=None)
 def login(
     payload: LoginRequest,
     request: Request,
@@ -466,7 +559,7 @@ def login(
     conn: Any = Depends(get_db_conn),
     settings: Settings = Depends(get_app_settings),
     tenant: tuple[str | None, str | None] = Depends(_parse_workspace_headers),
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """Authenticate a user with email and password, enforcing Argon2id and lockout rules."""
     req_workspace_id, req_org_id = tenant
     try:
@@ -542,7 +635,117 @@ def login(
     if password_needs_rehash(password_hash):
         repository.upgrade_password_hash(conn, user_ctx["user_id"], hash_password(payload.password))
 
+    if settings.requires_login_otp:
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content=_initiate_login_otp_challenge(
+                conn,
+                request,
+                user_ctx,
+                settings,
+                auth_method="password",
+            ),
+        )
+
     return _issue_session_tokens(conn, response, request, user_ctx, settings)
+
+
+@router.post("/login/resend", status_code=status.HTTP_202_ACCEPTED)
+def login_resend(
+    payload: LoginResendRequest,
+    request: Request,
+    conn: Any = Depends(get_db_conn),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """Resend a pending login 2FA OTP code enforcing cooldown and daily rate limits."""
+    if not settings.resend_enabled:
+        raise _error_response(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "LOGIN_OTP_UNAVAILABLE",
+            "Email verification delivery is currently unavailable",
+        )
+
+    otp = generate_otp_code()
+    try:
+        result = repository.resend_login_otp(
+            conn,
+            challenge_token_hash=hash_token(payload.challenge_token),
+            new_otp=otp,
+            otp_secret=settings.effective_otp_secret,
+            ip_address=_get_client_ip(request, settings),
+            ttl_minutes=settings.otp_ttl_minutes,
+            cooldown_seconds=settings.otp_resend_cooldown_seconds,
+            daily_email_cap=settings.otp_daily_email_cap,
+            daily_ip_cap=settings.otp_daily_ip_cap,
+            from_email=settings.resend_from_email,
+            otp_email_builder=lambda em, code, method: email_service.build_login_otp_email(
+                em, code, settings.otp_ttl_minutes, auth_method=method
+            ),
+            outbox_max_attempts=settings.outbox_max_attempts,
+        )
+    except repository.OtpInvalidOrExpiredError as exc:
+        raise _error_response(status.HTTP_400_BAD_REQUEST, exc.code, exc.message) from exc
+    except repository.RateLimitError as exc:
+        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after else None
+        raise _error_response(
+            status.HTTP_429_TOO_MANY_REQUESTS,
+            exc.code,
+            exc.message,
+            headers=headers,
+        ) from exc
+
+    _try_deliver_outbox_immediately(conn, settings, result.get("outbox_id"))
+    return {
+        "status": "verification_sent",
+        "resend_cooldown_seconds": settings.otp_resend_cooldown_seconds,
+        "expires_in_seconds": settings.otp_ttl_minutes * 60,
+    }
+
+
+@router.post("/login/verify")
+def login_verify(
+    payload: LoginVerifyRequest,
+    request: Request,
+    response: Response,
+    conn: Any = Depends(get_db_conn),
+    settings: Settings = Depends(get_app_settings),
+) -> dict[str, Any]:
+    """Verify a 6-digit login 2FA OTP, issue session tokens, and deliver deferred welcome."""
+    try:
+        user_ctx = repository.verify_login_otp(
+            conn,
+            challenge_token_hash=hash_token(payload.challenge_token),
+            otp=payload.otp,
+            otp_secret=settings.effective_otp_secret,
+            welcome_from_email=settings.resend_welcome_from_email,
+            welcome_subject_builder=email_service.build_welcome_subject,
+            welcome_body_builder=lambda em, dn: email_service.build_welcome_body(
+                em, dn, settings.public_web_url
+            ),
+            outbox_max_attempts=settings.outbox_max_attempts,
+        )
+    except repository.OtpMaxAttemptsError as exc:
+        raise _error_response(status.HTTP_429_TOO_MANY_REQUESTS, exc.code, exc.message) from exc
+    except (repository.OtpInvalidOrExpiredError, repository.OtpInvalidError) as exc:
+        raise _error_response(status.HTTP_400_BAD_REQUEST, exc.code, exc.message) from exc
+    except repository.WorkspaceForbiddenError as exc:
+        raise _error_response(status.HTTP_403_FORBIDDEN, exc.code, exc.message) from exc
+
+    if not user_ctx.get("is_active", False):
+        raise _error_response(
+            status.HTTP_403_FORBIDDEN,
+            "ACCOUNT_DISABLED",
+            "This account has been disabled",
+        )
+
+    session_payload = _issue_session_tokens(conn, response, request, user_ctx, settings)
+    auth_method = user_ctx.get("auth_method")
+    if auth_method:
+        session_payload["auth_method"] = auth_method
+        if auth_method in oauth.SUPPORTED_OAUTH_PROVIDERS:
+            session_payload["provider"] = auth_method
+    _try_deliver_outbox_immediately(conn, settings, user_ctx.get("welcome_outbox_id"))
+    return session_payload
 
 
 @router.post("/refresh")
@@ -1032,6 +1235,8 @@ def oauth_callback(
             welcome_html=welcome_html,
             welcome_text=welcome_text,
             outbox_max_attempts=settings.outbox_max_attempts,
+            mark_welcome_sent=not settings.requires_login_otp,
+            enqueue_welcome=not settings.requires_login_otp,
         )
 
     raw_exchange_code = generate_exchange_code()
@@ -1213,9 +1418,25 @@ def oauth_exchange(
             "This account is disabled or unavailable",
         )
 
+    provider = exchange_row.get("provider") or payload.provider
+    intent = exchange_row.get("intent") or payload.intent or "authenticate"
+
+    if intent == "authenticate" and settings.requires_login_otp:
+        return {
+            **_initiate_login_otp_challenge(
+                conn,
+                request,
+                user_ctx,
+                settings,
+                auth_method=provider or "oauth",
+            ),
+            "provider": provider,
+            "intent": "authenticate",
+        }
+
     session_payload = _issue_session_tokens(conn, response, request, user_ctx, settings)
-    session_payload["provider"] = exchange_row.get("provider") or payload.provider
-    session_payload["intent"] = exchange_row.get("intent") or payload.intent or "authenticate"
+    session_payload["provider"] = provider
+    session_payload["intent"] = intent
     return session_payload
 
 

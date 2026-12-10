@@ -148,6 +148,11 @@ def generate_oauth_nonce() -> str:
     return secrets.token_urlsafe(32)
 
 
+def generate_login_challenge_token() -> str:
+    """Generate a 32-byte URL-safe opaque login challenge token."""
+    return secrets.token_urlsafe(32)
+
+
 def hash_token(raw_token: str) -> str:
     """Compute the SHA-256 hex digest of an opaque token."""
     return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
@@ -170,6 +175,23 @@ def verify_signup_otp(email: str, otp: str, expected_digest: str, secret: str) -
     if not otp or not expected_digest or not secret:
         return False
     computed = hash_signup_otp(email, otp.strip(), secret)
+    return hmac.compare_digest(computed, expected_digest)
+
+
+def hash_login_otp(email: str, challenge_id: str, otp: str, secret: str) -> str:
+    """Compute HMAC-SHA256 digest for 'login-otp:{email_lower}:{challenge_id}:{otp}'."""
+    email_lower = email.strip().lower()
+    message = f"login-otp:{email_lower}:{challenge_id}:{otp}".encode()
+    return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+def verify_login_otp(
+    email: str, challenge_id: str, otp: str, expected_digest: str, secret: str
+) -> bool:
+    """Constant-time verification of a 6-digit login OTP against its HMAC-SHA256 digest."""
+    if not otp or not expected_digest or not secret or not challenge_id:
+        return False
+    computed = hash_login_otp(email, challenge_id, otp.strip(), secret)
     return hmac.compare_digest(computed, expected_digest)
 
 

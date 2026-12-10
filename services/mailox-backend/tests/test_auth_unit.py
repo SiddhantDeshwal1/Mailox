@@ -104,8 +104,47 @@ class ConfigValidationTests(unittest.TestCase):
         self.assertEqual(settings.resend_welcome_from_email, DEFAULT_RESEND_WELCOME_FROM_EMAIL)
         self.assertEqual(settings.resend_from_email, "Mailox <no-reply@mailox.me>")
         self.assertEqual(settings.resend_welcome_from_email, "Mailox <welcome-no-reply@mailox.me>")
+        self.assertTrue(settings.login_otp_required)
+        self.assertFalse(settings.requires_login_otp)
         self.assertFalse(settings.is_production)
         validate_runtime_settings(settings)
+
+    def test_login_otp_config_and_production_guard(self) -> None:
+        dev_with_resend = load_settings({"RESEND_ENABLED": "true", "RESEND_API_KEY": "re_test_key"})
+        self.assertTrue(dev_with_resend.login_otp_required)
+        self.assertTrue(dev_with_resend.requires_login_otp)
+
+        dev_otp_disabled = load_settings(
+            {
+                "RESEND_ENABLED": "true",
+                "RESEND_API_KEY": "re_test_key",
+                "LOGIN_OTP_REQUIRED": "false",
+            }
+        )
+        self.assertFalse(dev_otp_disabled.login_otp_required)
+        self.assertFalse(dev_otp_disabled.requires_login_otp)
+
+        dev_resend_disabled = load_settings(
+            {"RESEND_ENABLED": "false", "LOGIN_OTP_REQUIRED": "true"}
+        )
+        self.assertFalse(dev_resend_disabled.requires_login_otp)
+        validate_runtime_settings(dev_resend_disabled)
+
+        prod_base = {
+            "APP_ENV": "production",
+            "DATABASE_URL": "postgresql://mailox:strongpass@mailox-db:5432/mailox",
+            "JWT_SECRET": "x" * 48,
+            "PUBLIC_WEB_URL": "https://mailox.me",
+        }
+        with self.assertRaises(ConfigValidationError):
+            validate_runtime_settings(
+                load_settings(
+                    {**prod_base, "RESEND_ENABLED": "false", "LOGIN_OTP_REQUIRED": "true"}
+                )
+            )
+        validate_runtime_settings(
+            load_settings({**prod_base, "RESEND_ENABLED": "false", "LOGIN_OTP_REQUIRED": "false"})
+        )
 
     def test_placeholder_detection(self) -> None:
         for bad in (
@@ -305,11 +344,14 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
             compute_pkce_challenge,
             generate_browser_binding_token,
             generate_exchange_code,
+            generate_login_challenge_token,
             generate_otp_code,
             generate_pkce_pair,
             generate_refresh_token,
+            hash_login_otp,
             hash_signup_otp,
             hash_token,
+            verify_login_otp,
             verify_signup_otp,
         )
 
@@ -318,6 +360,7 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
         self.assertEqual(len(hash_token(refresh)), 64)
         self.assertGreaterEqual(len(generate_exchange_code()), 40)
         self.assertGreaterEqual(len(generate_browser_binding_token()), 40)
+        self.assertGreaterEqual(len(generate_login_challenge_token()), 40)
 
         otp = generate_otp_code()
         self.assertEqual(len(otp), 6)
@@ -334,6 +377,32 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
         self.assertFalse(
             verify_signup_otp(
                 "alice@example.com", "000000" if otp != "000000" else "111111", digest, "otp-secret"
+            )
+        )
+
+        challenge_id = "11111111-2222-3333-4444-555555555555"
+        login_digest = hash_login_otp("Alice@Example.COM ", challenge_id, otp, "otp-secret")
+        expected_login = hmac.new(
+            b"otp-secret",
+            f"login-otp:alice@example.com:{challenge_id}:{otp}".encode(),
+            hashlib.sha256,
+        ).hexdigest()
+        self.assertEqual(login_digest, expected_login)
+        self.assertTrue(
+            verify_login_otp("alice@example.com", challenge_id, otp, login_digest, "otp-secret")
+        )
+        self.assertFalse(
+            verify_login_otp(
+                "alice@example.com",
+                challenge_id,
+                "000000" if otp != "000000" else "111111",
+                login_digest,
+                "otp-secret",
+            )
+        )
+        self.assertFalse(
+            verify_login_otp(
+                "alice@example.com", "wrong-challenge", otp, login_digest, "otp-secret"
             )
         )
 
@@ -508,6 +577,11 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
             10,
         )
         self.assertEqual(subject, "Your Mailox verification code")
+        self.assertIn("<!DOCTYPE html>", html_body)
+        self.assertIn(
+            "Enter this 6-digit verification code to finish setting up your Mailox workspace.",
+            html_body,
+        )
         for token in ("#f7f4ee", "#fdfbf7", "#e5dfd4", "#1f1b16", "#5e554a", "#0f766e"):
             self.assertIn(token, html_body)
         self.assertIn("482913", html_body)
@@ -521,6 +595,51 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
         self.assertNotIn("<script>", escaped_html)
         self.assertIn("&lt;script&gt;@mailox.me", escaped_html)
 
+    def test_build_login_otp_email_templates_and_preheader(self) -> None:
+        from app.auth.email import build_login_otp_email
+
+        for method, expected_label in (
+            ("password", "your password"),
+            ("google", "Google"),
+            ("github", "GitHub"),
+        ):
+            subject, html_body, text_body = build_login_otp_email(
+                "alice+login@mailox.me",
+                "918273",
+                10,
+                auth_method=method,
+            )
+            self.assertEqual(subject, "Your Mailox sign-in verification code")
+            self.assertIn("<!DOCTYPE html>", html_body)
+            self.assertIn(
+                "Use this 6-digit security code to confirm your Mailox sign-in.",
+                html_body,
+            )
+            self.assertIn('<table role="presentation"', html_body)
+            for token in ("#f7f4ee", "#fdfbf7", "#e5dfd4", "#1f1b16", "#5e554a", "#0f766e"):
+                self.assertIn(token, html_body)
+            self.assertIn("918273", html_body)
+            self.assertIn("alice+login@mailox.me", html_body)
+            self.assertIn(expected_label, html_body)
+            self.assertIn("10 minutes", html_body)
+            self.assertIn("Connected Accounts", html_body)
+
+            self.assertIn("Mailox - Confirm your sign-in", text_body)
+            self.assertIn("918273", text_body)
+            self.assertIn("alice+login@mailox.me", text_body)
+            self.assertIn(expected_label, text_body)
+            self.assertIn("10 minutes", text_body)
+            self.assertIn("Connected Accounts", text_body)
+
+        _, escaped_html, _ = build_login_otp_email(
+            "<script>@mailox.me",
+            "123456",
+            5,
+            auth_method="google",
+        )
+        self.assertNotIn("<script>", escaped_html)
+        self.assertIn("&lt;script&gt;@mailox.me", escaped_html)
+
     def test_build_welcome_body_html_and_plain_text_bullets(self) -> None:
         from app.auth.email import build_welcome_body
 
@@ -528,6 +647,12 @@ class SecurityAndOAuthUnitTests(unittest.TestCase):
             "alice@mailox.me",
             "Alice <Owner>",
             "https://mailox.me/",
+        )
+        self.assertIn("<!DOCTYPE html>", html_body)
+        self.assertIn(
+            "Your Personal workspace is active: zero-rule inbox triage, "
+            "confidence scores, and unified security.",
+            html_body,
         )
         self.assertIn("Welcome to Mailox, Alice &lt;Owner&gt;", html_body)
         self.assertIn("Personal workspace", html_body)
