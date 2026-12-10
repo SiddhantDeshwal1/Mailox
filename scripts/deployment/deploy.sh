@@ -55,6 +55,11 @@ if [[ "${MAILOX_DEPLOY_LOCKED:-0}" != "1" ]]; then
     fi
 fi
 
+# Prevent background podman/conmon/rootlessport processes from inheriting the deploy lock fd.
+podman() {
+    command podman "$@" 9>&-
+}
+
 RAM_DIR="$(mktemp -d "${RAM_BASE}/mailox-deploy.XXXXXX")"
 chmod 0700 "$RAM_DIR"
 PREV_RAM_DIR=""

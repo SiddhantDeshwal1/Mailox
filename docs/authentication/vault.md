@@ -57,7 +57,7 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 | Condition | Behavior | Used For |
 |---|---|---|
 | `always` | Required on every fetch; missing or invalid value aborts startup/deploy | `alpha-home-01-mailox-postgres-password`, `alpha-home-01-mailox-jwt-secret` |
-| `when:` | Fetched only when the specified feature toggle equals the target value | `alpha-home-01-mailox-resend-api-key` (`when:RESEND_ENABLED=true`), `alpha-home-01-mailox-google-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`), `alpha-home-01-mailox-github-client-secret` (`when:GITHUB_OAUTH_ENABLED=true`), `alpha-home-01-mailox-hf-token` (`when:MAILOX_AI_ENABLED=true`) |
+| `when:` | Fetched only when the specified feature toggle equals the target value | `alpha-home-01-mailox-resend-api-key` (`when:RESEND_ENABLED=true`), `alpha-home-01-mailox-web-login-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`), `alpha-home-01-mailox-github-client-secret` (`when:GITHUB_OAUTH_ENABLED=true`), `alpha-home-01-mailox-hf-token` (`when:MAILOX_AI_ENABLED=true`) |
 | `when_nonempty:` | Fetched only when a paired non-secret environment variable is non-empty | `alpha-home-01-mailox-owner-password-hash` (`when_nonempty:OWNER_EMAIL`) |
 
 ### Non-Secret Config & Deploy-Time `POSTGRES_URL` Construction
@@ -69,7 +69,7 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 ### Encrypted Ansible Vault (`GOOGLE_CLIENT_ID`) vs. OCI Vault (`GOOGLE_CLIENT_SECRET`)
 
 - `GOOGLE_CLIENT_ID` is kept out of public Git via encrypted `deploy/ansible/group_vars/all/vault.yml` (`vault_google_client_id`, excluded by `.gitignore`). Ansible renders `vault_google_client_id` into host `/opt/mailox/env/prod.env` on `alpha-home-01`, which is supplied to `mailox-backend` alongside RAM-only `backend.env` (never `web.env`).
-- `GOOGLE_CLIENT_SECRET` lives in OCI Vault `alpha-vault-01` under `alpha-home-01-mailox-google-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`) and is materialized only into RAM-only `backend.env`.
+- `GOOGLE_CLIENT_SECRET` lives in OCI Vault `alpha-vault-01` under `alpha-home-01-mailox-web-login-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`) and is materialized only into RAM-only `backend.env`.
 
 ---
 
@@ -87,7 +87,7 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 
 | Target File | Consuming Unit / Job | Contents |
 |---|---|---|
-| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and `GOOGLE_CLIENT_SECRET` (`alpha-home-01-mailox-google-client-secret`) / GitHub OAuth secret, paired with `GOOGLE_CLIENT_ID` from `/opt/mailox/env/prod.env` (powers `/login` Sign in / Sign up tabs and Google OAuth) |
+| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and `GOOGLE_CLIENT_SECRET` (`alpha-home-01-mailox-web-login-client-secret`) / GitHub OAuth secret, paired with `GOOGLE_CLIENT_ID` from `/opt/mailox/env/prod.env` (powers `/login` Sign in / Sign up tabs and Google OAuth) |
 | `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP signup codes from `Mailox <no-reply@mailox.me>`; formatted welcome emails with product feature highlights from `Mailox <welcome-no-reply@mailox.me>`), outbox worker config |
 | `migrate.env` | `mailox-db` migration runner | `POSTGRES_URL`, conditional `OWNER_PASSWORD_HASH` |
 | `postgres.env` | PostgreSQL container | `POSTGRES_PASSWORD`, non-secret DB init variables |

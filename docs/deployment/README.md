@@ -42,7 +42,7 @@ Once `pull-deploy.sh` validates parity (or when an operator triggers deployment 
 
 1. **RAM-only secret injection & encrypted Ansible host config**:
    - Ansible renders non-secret host config and encrypted `deploy/ansible/group_vars/all/vault.yml` values (such as `vault_google_client_id` for `GOOGLE_CLIENT_ID`, kept out of public Git via `.gitignore`) into `/opt/mailox/env/prod.env` on `alpha-home-01`.
-   - `deploy.sh` / `fetch-oci-secrets.py` reads `alpha-home-01-mailox-*` secrets (including `alpha-home-01-mailox-postgres-password`, `alpha-home-01-mailox-google-client-secret` for `GOOGLE_CLIENT_SECRET`, and `alpha-home-01-mailox-resend-api-key`) from `alpha-vault-01` strictly into RAM/tmpfs (`%t/mailox-pg` or RAM-backed `backend.env` / `worker.env` / `migrate.env`), combined with `/opt/mailox/env/prod.env` for `mailox-backend` and `mailox-outbox-worker`.
+   - `deploy.sh` / `fetch-oci-secrets.py` reads `alpha-home-01-mailox-*` secrets (including `alpha-home-01-mailox-postgres-password`, `alpha-home-01-mailox-web-login-client-secret` for `GOOGLE_CLIENT_SECRET`, and `alpha-home-01-mailox-resend-api-key`) from `alpha-vault-01` strictly into RAM/tmpfs (`%t/mailox-pg` or RAM-backed `backend.env` / `worker.env` / `migrate.env`), combined with `/opt/mailox/env/prod.env` for `mailox-backend` and `mailox-outbox-worker`.
    - **Never** writes OCI Vault secrets to persistent `.env` files on disk.
    - **`mailox-web` stays 100% secret-free**: no Vault, database, OAuth, or signing secrets are ever injected into `mailox-web`.
 2. **Live PostgreSQL role password rotation**:

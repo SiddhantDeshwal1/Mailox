@@ -99,11 +99,11 @@ Create **only** the secrets Mailox currently requires. Do not pre-create specula
 |---|---|---|---|
 | `alpha-home-01-mailox-owner-password-hash` | `when_nonempty:OWNER_EMAIL` | `migrate.env` | Initial owner seeding password hash (`argon2id` validator) |
 | `alpha-home-01-mailox-resend-api-key` | `when:RESEND_ENABLED=true` | `backend.env`, `worker.env` | Resend API key for outbound email delivery |
-| `alpha-home-01-mailox-google-client-secret` | `when:GOOGLE_OAUTH_ENABLED=true` | `backend.env` | Google OAuth 2.0 client secret |
+| `alpha-home-01-mailox-web-login-client-secret` | `when:GOOGLE_OAUTH_ENABLED=true` | `backend.env` | Google OAuth 2.0 client secret |
 | `alpha-home-01-mailox-github-client-secret` | `when:GITHUB_OAUTH_ENABLED=true` | `backend.env` | GitHub OAuth client secret |
 | `alpha-home-01-mailox-hf-token` | `when:MAILOX_AI_ENABLED=true` | `ai.env` | Hugging Face API token (`mailox-ai`) |
 
-> **Google OAuth ID vs. Secret Boundary:** `GOOGLE_CLIENT_ID` is kept out of public Git via encrypted `deploy/ansible/group_vars/all/vault.yml` (`vault_google_client_id`, ignored via `.gitignore`), which Ansible renders into host `/opt/mailox/env/prod.env` and supplies alongside RAM-only `backend.env` (never `web.env`). `GOOGLE_CLIENT_SECRET` lives strictly in OCI Vault `alpha-vault-01` (`alpha-home-01-mailox-google-client-secret`) and is materialized into `backend.env` only when `GOOGLE_OAUTH_ENABLED=true`.
+> **Google OAuth ID vs. Secret Boundary:** `GOOGLE_CLIENT_ID` is kept out of public Git via encrypted `deploy/ansible/group_vars/all/vault.yml` (`vault_google_client_id`, ignored via `.gitignore`), which Ansible renders into host `/opt/mailox/env/prod.env` and supplies alongside RAM-only `backend.env` (never `web.env`). `GOOGLE_CLIENT_SECRET` lives strictly in OCI Vault `alpha-vault-01` (`alpha-home-01-mailox-web-login-client-secret`) and is materialized into `backend.env` only when `GOOGLE_OAUTH_ENABLED=true`.
 
 #### Reserved Future DB Naming Pattern (Do Not Create Yet)
 
@@ -179,7 +179,7 @@ oci-secret-add alpha-vault-01 alpha-home-01 mailox-owner-password-hash
 oci-secret-add alpha-vault-01 alpha-home-01 mailox-resend-api-key
 
 # Conditional secrets (run ONLY if those features are enabled):
-oci-secret-add alpha-vault-01 alpha-home-01 mailox-google-client-secret
+oci-secret-add alpha-vault-01 alpha-home-01 mailox-web-login-client-secret
 oci-secret-add alpha-vault-01 alpha-home-01 mailox-github-client-secret
 oci-secret-add alpha-vault-01 alpha-home-01 mailox-hf-token
 ```

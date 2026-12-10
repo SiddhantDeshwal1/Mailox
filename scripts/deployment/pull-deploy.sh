@@ -37,6 +37,11 @@ if ! flock -n 9; then
     exit 0
 fi
 
+# Prevent podman helper processes from inheriting the deploy lock fd.
+podman() {
+    command podman "$@" 9>&-
+}
+
 RAM_DIR="$(mktemp -d "${RAM_BASE}/mailox-pull.XXXXXX")"
 chmod 0700 "$RAM_DIR"
 

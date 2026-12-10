@@ -19,7 +19,7 @@ Use this runbook for scheduled rotation or immediate incident response rotation.
 | `alpha-home-01-mailox-postgres-password` | `postgres.env`, `backend.env`, `worker.env`, `migrate.env` | Requires DB role password update (`ALTER USER`) coordinated with secret update and service restart |
 | `alpha-home-01-mailox-owner-password-hash` | `migrate.env` | Updates owner bootstrap/seeding password hash (`when_nonempty:OWNER_EMAIL`); active DB sessions remain valid unless explicitly revoked |
 | `alpha-home-01-mailox-resend-api-key` | `backend.env`, `worker.env` | Durable `email_outbox` retries safely if worker pauses briefly; revoke old Resend key only after new key is verified |
-| `alpha-home-01-mailox-google-client-secret` / `github-client-secret` | `backend.env` | Create overlapping secondary client secret at provider before revoking old secret |
+| `alpha-home-01-mailox-web-login-client-secret` / `github-client-secret` | `backend.env` | Create overlapping secondary client secret at provider before revoking old secret |
 | `alpha-home-01-mailox-hf-token` | `ai.env` | Zero user auth impact; revoke old token after `mailox-ai` service restart |
 
 ---
@@ -56,7 +56,7 @@ unset NEW_SECRET_B64
 
 *(If rotating `alpha-home-01-mailox-postgres-password`, see **PostgreSQL Coordinated Step** below before restarting services.)*
 
-### B. Rotating an Upstream Provider Key (`resend-api-key`, `google-client-secret`, `github-client-secret`, `hf-token`)
+### B. Rotating an Upstream Provider Key (`resend-api-key`, `web-login-client-secret`, `github-client-secret`, `hf-token`)
 
 1. Generate a **new** key/secret in the upstream provider dashboard while leaving the old one active temporarily.
 2. Upload the new secret version to OCI Vault without echo or shell-history leakage:

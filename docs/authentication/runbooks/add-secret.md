@@ -20,7 +20,7 @@ Use this runbook when provisioning a required or newly enabled Mailox secret (fo
 Validate the exact name before touching OCI Vault:
 
 ```bash
-python3 scripts/authentication/validate-secret-names.py --name alpha-home-01-mailox-google-client-secret
+python3 scripts/authentication/validate-secret-names.py --name alpha-home-01-mailox-web-login-client-secret
 ```
 
 *(Command must exit `0` before proceeding.)*
@@ -33,7 +33,7 @@ python3 scripts/authentication/validate-secret-names.py --name alpha-home-01-mai
 
 ```bash
 # Example: adding a conditional OAuth or API secret
-oci-secret-add alpha-vault-01 alpha-home-01 mailox-google-client-secret
+oci-secret-add alpha-vault-01 alpha-home-01 mailox-web-login-client-secret
 ```
 
 ### Option B: Raw `oci vault secret create-base64`
@@ -71,7 +71,7 @@ oci vault secret create-base64 \
   --compartment-id "$OCI_COMPARTMENT_ID" \
   --vault-id "$OCI_VAULT_ID" \
   --key-id "$OCI_KEY_ID" \
-  --secret-name "alpha-home-01-mailox-google-client-secret" \
+  --secret-name "alpha-home-01-mailox-web-login-client-secret" \
   --secret-content-content "$SECRET_B64"
 unset SECRET_B64
 ```
