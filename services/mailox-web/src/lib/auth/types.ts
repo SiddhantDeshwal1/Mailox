@@ -34,7 +34,22 @@ export interface AuthCapabilities {
   email_signup_enabled: boolean;
   google_oauth_enabled: boolean;
   github_oauth_enabled: boolean;
+  login_otp_required?: boolean;
 }
+
+export interface LoginOtpChallenge {
+  status: "otp_required";
+  challengeToken: string;
+  email: string;
+  authMethod?: "password" | "google" | "github" | string;
+  provider?: string | null;
+  intent?: string | null;
+  resendCooldownSeconds: number;
+  expiresInSeconds: number;
+}
+
+export type LoginResult =
+  { status: "authenticated"; session: AuthSession } | LoginOtpChallenge;
 
 export interface AuthIdentity {
   provider: OAuthProvider | string;

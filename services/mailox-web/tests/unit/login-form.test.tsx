@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { LoginForm } from "@/features/auth/LoginForm";
@@ -34,6 +40,7 @@ describe("LoginForm", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -318,5 +325,196 @@ describe("LoginForm", () => {
     expect(onOAuthNavigate).toHaveBeenCalledWith(
       "/api/v1/auth/oauth/google/start"
     );
+  });
+
+  it("switches to OTP verification when login returns otp_required, verifies via /api/v1/auth/login/verify, and navigates to nextPath", async () => {
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "otp_required",
+            challenge_token: "chal-login-1",
+            email: "demo@mailox.me",
+            auth_method: "password",
+            provider: null,
+            intent: "authenticate",
+            resend_cooldown_seconds: 60,
+            expires_in_seconds: 600,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "otp-login-jwt",
+            user: { id: "u-1", email: "demo@mailox.me", role: "owner" },
+            workspace: { id: "w-1", name: "Primary", org_id: "o-1" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    render(
+      <LoginForm
+        nextPath="/settings"
+        initialCapabilities={{
+          email_signup_enabled: false,
+          google_oauth_enabled: false,
+          github_oauth_enabled: false,
+        }}
+      />
+    );
+
+    fireEvent.change(screen.getByLabelText(/email/i), {
+      target: { value: "demo@mailox.me" },
+    });
+    fireEvent.change(screen.getByLabelText(/password/i), {
+      target: { value: "correct-password" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+    const otpInput = await screen.findByLabelText(/verification code/i);
+    expect(otpInput).toHaveAttribute("id", "login-otp");
+    expect(otpInput).toHaveAttribute("name", "code");
+    expect(
+      screen.getByRole("button", { name: /resend code in 60s/i })
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: /back to sign in/i })
+    ).toBeInTheDocument();
+    expect(useAuthStore.getState().accessToken).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    fireEvent.change(otpInput, { target: { value: "123456" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /verify & open inbox/i })
+    );
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith("/settings");
+    });
+
+    const verifyCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/auth/login/verify")
+    );
+    expect(verifyCall).toBeDefined();
+    expect(JSON.parse(String(verifyCall?.[1]?.body))).toEqual({
+      challenge_token: "chal-login-1",
+      code: "123456",
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: "otp-login-jwt",
+      status: "authenticated",
+      user: { id: "u-1", email: "demo@mailox.me" },
+    });
+  });
+
+  it("handles login OTP resend cooldown, invalid code alert, and Back to sign in", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      fetchMock
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              status: "otp_required",
+              challenge_token: "chal-login-2",
+              email: "demo@mailox.me",
+              auth_method: "password",
+              provider: null,
+              intent: "authenticate",
+              resend_cooldown_seconds: 2,
+              expires_in_seconds: 600,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ resend_cooldown_seconds: 45 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              detail: "Invalid or expired verification code.",
+            }),
+            { status: 400, headers: { "Content-Type": "application/json" } }
+          )
+        );
+
+      render(
+        <LoginForm
+          initialCapabilities={{
+            email_signup_enabled: false,
+            google_oauth_enabled: false,
+            github_oauth_enabled: false,
+          }}
+        />
+      );
+
+      fireEvent.change(screen.getByLabelText(/email/i), {
+        target: { value: "demo@mailox.me" },
+      });
+      fireEvent.change(screen.getByLabelText(/password/i), {
+        target: { value: "correct-password" },
+      });
+      fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
+
+      await screen.findByLabelText(/verification code/i);
+      expect(
+        screen.getByRole("button", { name: /resend code in 2s/i })
+      ).toBeDisabled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+      });
+
+      const resendBtn = screen.getByRole("button", { name: /^resend code$/i });
+      expect(resendBtn).toBeEnabled();
+
+      fireEvent.click(resendBtn);
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: /resend code in 45s/i })
+        ).toBeDisabled();
+      });
+
+      const resendCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes("/api/v1/auth/login/resend")
+      );
+      expect(resendCall).toBeDefined();
+      expect(JSON.parse(String(resendCall?.[1]?.body))).toEqual({
+        challenge_token: "chal-login-2",
+      });
+
+      fireEvent.change(screen.getByLabelText(/verification code/i), {
+        target: { value: "000000" },
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: /verify & open inbox/i })
+      );
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Invalid or expired verification code."
+        );
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /back to sign in/i }));
+
+      expect(
+        screen.queryByLabelText(/verification code/i)
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /^sign in$/i })
+      ).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

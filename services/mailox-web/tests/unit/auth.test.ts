@@ -4,10 +4,13 @@ import {
   ApiError,
   DEFAULT_AUTH_CAPABILITIES,
   apiFetch,
+  exchangeOAuthCode,
   fetchAuthCapabilities,
   loginWithPassword,
   logoutSession,
   refreshSession,
+  resendLoginOtp,
+  verifyLoginOtp,
 } from "@/lib/apiClient";
 import { useAuthStore } from "@/stores/authStore";
 
@@ -220,6 +223,262 @@ describe("authStore and hybrid apiClient", () => {
       retryAfterSeconds: 120,
       message: "Account temporarily locked.",
     } satisfies Partial<ApiError>);
+  });
+
+  it("loginWithPassword returns authenticated session and populates authStore on direct login", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          access_token: "direct-login-jwt",
+          user: TEST_USER,
+          workspace: TEST_WORKSPACE,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await loginWithPassword({
+      email: "owner@mailox.me",
+      password: "valid-password",
+    });
+
+    expect(result).toEqual({
+      status: "authenticated",
+      session: {
+        accessToken: "direct-login-jwt",
+        user: TEST_USER,
+        workspace: TEST_WORKSPACE,
+      },
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: "direct-login-jwt",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
+      status: "authenticated",
+    });
+  });
+
+  it("loginWithPassword returns LoginOtpChallenge without populating authStore when otp_required", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "otp_required",
+          challenge_token: "chal-password-01",
+          email: "owner@mailox.me",
+          auth_method: "password",
+          provider: null,
+          intent: "authenticate",
+          resend_cooldown_seconds: 60,
+          expires_in_seconds: 600,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await loginWithPassword({
+      email: "owner@mailox.me",
+      password: "valid-password",
+    });
+
+    expect(result).toMatchObject({
+      status: "otp_required",
+      challengeToken: "chal-password-01",
+      email: "owner@mailox.me",
+      authMethod: "password",
+      provider: null,
+      intent: "authenticate",
+      resendCooldownSeconds: 60,
+      expiresInSeconds: 600,
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: null,
+      user: null,
+      workspace: null,
+      status: "unknown",
+    });
+  });
+
+  it("verifyLoginOtp posts challenge token and code, populates authStore, and propagates errors", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          access_token: "otp-verified-jwt",
+          user: TEST_USER,
+          workspace: TEST_WORKSPACE,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const session = await verifyLoginOtp({
+      challengeToken: "chal-password-01",
+      code: "123456",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/login/verify",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+      })
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      challenge_token: "chal-password-01",
+      code: "123456",
+    });
+    expect(session).toEqual({
+      accessToken: "otp-verified-jwt",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: "otp-verified-jwt",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
+      status: "authenticated",
+    });
+
+    useAuthStore.getState().clearAuth();
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ detail: "Invalid verification code." }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    await expect(
+      verifyLoginOtp({ challengeToken: "chal-password-01", code: "000000" })
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 400,
+      message: "Invalid verification code.",
+    } satisfies Partial<ApiError>);
+    expect(useAuthStore.getState().accessToken).toBeNull();
+  });
+
+  it("resendLoginOtp posts challenge_token and surfaces 429 Retry-After", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          message: "Verification code resent.",
+          resend_cooldown_seconds: 45,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const resendResult = await resendLoginOtp({
+      challengeToken: "chal-password-01",
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/v1/auth/login/resend",
+      expect.objectContaining({
+        method: "POST",
+        credentials: "include",
+      })
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      challenge_token: "chal-password-01",
+    });
+    expect(resendResult).toMatchObject({
+      resend_cooldown_seconds: 45,
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({ detail: "Please wait before resending." }),
+        {
+          status: 429,
+          headers: {
+            "Content-Type": "application/json",
+            "Retry-After": "30",
+          },
+        }
+      )
+    );
+
+    await expect(
+      resendLoginOtp({ challengeToken: "chal-password-01" })
+    ).rejects.toMatchObject({
+      name: "ApiError",
+      status: 429,
+      code: "RATE_LIMITED",
+      retryAfterSeconds: 30,
+      message: "Please wait before resending.",
+    } satisfies Partial<ApiError>);
+  });
+
+  it("exchangeOAuthCode returns otpChallenge without populating authStore when otp_required", async () => {
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          status: "otp_required",
+          challenge_token: "chal-google-01",
+          email: "owner@gmail.com",
+          auth_method: "google",
+          provider: "google",
+          intent: "authenticate",
+          resend_cooldown_seconds: 60,
+          expires_in_seconds: 600,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const challengeResult = await exchangeOAuthCode({
+      code: "oauth-code-123",
+      provider: "google",
+      intent: "authenticate",
+    });
+
+    expect(challengeResult.session).toBeNull();
+    expect(challengeResult.provider).toBe("google");
+    expect(challengeResult.intent).toBe("authenticate");
+    expect(challengeResult.otpChallenge).toMatchObject({
+      status: "otp_required",
+      challengeToken: "chal-google-01",
+      email: "owner@gmail.com",
+      authMethod: "google",
+      provider: "google",
+      intent: "authenticate",
+      resendCooldownSeconds: 60,
+      expiresInSeconds: 600,
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: null,
+      status: "unknown",
+    });
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          intent: "authenticate",
+          provider: "google",
+          linked: false,
+          access_token: "oauth-direct-jwt",
+          user: TEST_USER,
+          workspace: TEST_WORKSPACE,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const sessionResult = await exchangeOAuthCode({
+      code: "oauth-code-direct",
+      provider: "google",
+    });
+
+    expect(sessionResult.otpChallenge ?? null).toBeNull();
+    expect(sessionResult.session).toEqual({
+      accessToken: "oauth-direct-jwt",
+      user: TEST_USER,
+      workspace: TEST_WORKSPACE,
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: "oauth-direct-jwt",
+      status: "authenticated",
+    });
   });
 
   it("logoutSession clears authStore even if logout fetch rejects", async () => {

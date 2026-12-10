@@ -12,6 +12,7 @@ import {
   ShieldCheck,
   UserPlus,
 } from "lucide-react";
+import { OtpVerificationForm } from "@/features/auth/OtpVerificationForm";
 import { SignupFlow } from "@/features/auth/SignupFlow";
 import { SocialAuthButtons } from "@/features/auth/SocialAuthButtons";
 import {
@@ -21,7 +22,7 @@ import {
   formatOAuthErrorMessage,
   loginWithPassword,
 } from "@/lib/apiClient";
-import type { AuthCapabilities } from "@/lib/auth/types";
+import type { AuthCapabilities, LoginOtpChallenge } from "@/lib/auth/types";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -69,6 +70,7 @@ export function LoginForm({
   const [serverError, setServerError] = useState<string | null>(null);
   const [oauthErrorDismissed, setOauthErrorDismissed] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [pendingOtp, setPendingOtp] = useState<LoginOtpChallenge | null>(null);
 
   const mappedOAuthError = !oauthErrorDismissed
     ? formatOAuthErrorMessage(oauthError)
@@ -117,10 +119,15 @@ export function LoginForm({
 
     setIsSubmitting(true);
     try {
-      await loginWithPassword({
+      const result = await loginWithPassword({
         email: trimmedEmail,
         password,
       });
+
+      if (result.status === "otp_required") {
+        setPendingOtp(result);
+        return;
+      }
 
       const target = sanitizeNextPath(nextPath);
       router.replace(target);
@@ -174,7 +181,10 @@ export function LoginForm({
           type="button"
           role="tab"
           aria-selected={mode === "signup"}
-          onClick={() => setMode("signup")}
+          onClick={() => {
+            setMode("signup");
+            setPendingOtp(null);
+          }}
           className={`focus-visible:ring-accent rounded-md px-3 py-2 text-sm font-medium transition-all duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none ${
             mode === "signup"
               ? "bg-card text-ink border-hairline border shadow-xs"
@@ -191,6 +201,20 @@ export function LoginForm({
           initialCapabilities={capabilities}
           onOAuthNavigate={onOAuthNavigate}
           onSwitchToLogin={() => setMode("login")}
+        />
+      ) : pendingOtp ? (
+        <OtpVerificationForm
+          mode="login"
+          email={pendingOtp.email}
+          challengeToken={pendingOtp.challengeToken}
+          authMethod={pendingOtp.authMethod ?? "password"}
+          initialCooldownSeconds={pendingOtp.resendCooldownSeconds}
+          onBack={() => {
+            setPendingOtp(null);
+            setPassword("");
+            setServerError(null);
+          }}
+          onVerified={() => router.replace(sanitizeNextPath(nextPath))}
         />
       ) : (
         <>

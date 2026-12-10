@@ -41,6 +41,12 @@ interface MockAuthState {
   capabilitiesStatus: number;
   refreshCalls: number;
   exchangeCalls: number;
+  loginVerifyCalls: number;
+  loginResendCalls: number;
+  lastLoginChallengeToken: string | null;
+  loginOtpRequired: boolean;
+  oauthOtpRequired: boolean;
+  loginResendCooldownSeconds: number;
   hasPassword: boolean;
   identities: Array<{ provider: string; email: string; connected: boolean }>;
 }
@@ -59,6 +65,12 @@ async function installAuthRoutes(
     capabilitiesStatus: 200,
     refreshCalls: 0,
     exchangeCalls: 0,
+    loginVerifyCalls: 0,
+    loginResendCalls: 0,
+    lastLoginChallengeToken: null,
+    loginOtpRequired: false,
+    oauthOtpRequired: false,
+    loginResendCooldownSeconds: 60,
     hasPassword: true,
     identities: [
       { provider: "google", email: "owner@gmail.com", connected: true },
@@ -137,6 +149,23 @@ async function installAuthRoutes(
         });
         return;
       }
+      if (state.loginOtpRequired) {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "otp_required",
+            challenge_token: "e2e-login-chal-1",
+            email: TEST_EMAIL,
+            auth_method: "password",
+            provider: null,
+            intent: "authenticate",
+            resend_cooldown_seconds: state.loginResendCooldownSeconds,
+            expires_in_seconds: 600,
+          }),
+        });
+        return;
+      }
       state.authenticated = true;
       await route.fulfill({
         status: 200,
@@ -149,6 +178,63 @@ async function installAuthRoutes(
             name: "Mailox Workspace",
             org_id: "org-e2e",
           },
+        }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/login/verify" && method === "POST") {
+      state.loginVerifyCalls += 1;
+      const body = request.postDataJSON() as {
+        challenge_token?: string;
+        code?: string;
+      };
+      state.lastLoginChallengeToken = body.challenge_token ?? null;
+      if (!body.challenge_token || body.code !== "654321") {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({
+            detail: "Invalid or expired verification code.",
+          }),
+        });
+        return;
+      }
+      state.authenticated = true;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          access_token: "e2e-login-otp-jwt",
+          user: { id: "u-e2e", email: TEST_EMAIL, role: "owner" },
+          workspace: {
+            id: "ws-e2e",
+            name: "Mailox Workspace",
+            org_id: "org-e2e",
+          },
+        }),
+      });
+      return;
+    }
+
+    if (pathname === "/api/v1/auth/login/resend" && method === "POST") {
+      state.loginResendCalls += 1;
+      const body = request.postDataJSON() as { challenge_token?: string };
+      state.lastLoginChallengeToken = body.challenge_token ?? null;
+      if (!body.challenge_token) {
+        await route.fulfill({
+          status: 400,
+          contentType: "application/json",
+          body: JSON.stringify({ detail: "Invalid challenge token." }),
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          message: "Verification code resent.",
+          resend_cooldown_seconds: 45,
         }),
       });
       return;
@@ -204,6 +290,23 @@ async function installAuthRoutes(
           body: JSON.stringify({
             code: "email_collision",
             detail: "Email belongs to an existing account.",
+          }),
+        });
+        return;
+      }
+      if (state.oauthOtpRequired && body.intent !== "link") {
+        await route.fulfill({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            status: "otp_required",
+            challenge_token: "e2e-oauth-chal-1",
+            email: TEST_EMAIL,
+            auth_method: body.provider || "google",
+            provider: body.provider || "google",
+            intent: body.intent || "authenticate",
+            resend_cooldown_seconds: state.loginResendCooldownSeconds,
+            expires_in_seconds: 600,
           }),
         });
         return;
@@ -626,5 +729,119 @@ test.describe("mailox-web hybrid authentication and inbox flow", () => {
     await expect(
       page.getByRole("heading", { name: /all mail|inbox/i }).first()
     ).toBeVisible();
+  });
+
+  test("password login OTP challenge verifies code, supports resend cooldown and back button, and enters /inbox", async ({
+    page,
+  }) => {
+    const authState = await installAuthRoutes(page, {
+      loginOtpRequired: true,
+      loginResendCooldownSeconds: 2,
+    });
+
+    await page.goto("/login");
+    await page.getByLabel(/email/i).fill(TEST_EMAIL);
+    await page.getByLabel(/^password/i).fill("MailoxSecret!2026");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+
+    await expect(page.getByLabel(/verification code/i)).toBeVisible();
+    await expect(page).toHaveURL(/\/login/);
+    await expect(
+      page.getByRole("button", { name: /back to sign in/i })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: /resend code in 2s/i })
+    ).toBeDisabled();
+
+    const resendButton = page.getByRole("button", { name: /^resend code$/i });
+    await expect(resendButton).toBeEnabled({ timeout: 5000 });
+    await resendButton.click();
+
+    await expect(
+      page.getByRole("button", { name: /resend code in 45s/i })
+    ).toBeDisabled();
+    expect(authState.loginResendCalls).toBe(1);
+    expect(authState.lastLoginChallengeToken).toBe("e2e-login-chal-1");
+
+    await page.getByLabel(/verification code/i).fill("000000");
+    await page.getByRole("button", { name: /verify & open inbox/i }).click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: /invalid or expired verification code/i })
+    ).toBeVisible();
+    expect(authState.loginVerifyCalls).toBe(1);
+
+    await page.getByRole("button", { name: /back to sign in/i }).click();
+    await expect(page.getByLabel(/verification code/i)).toHaveCount(0);
+    await expect(
+      page.getByRole("button", { name: /^sign in$/i })
+    ).toBeVisible();
+
+    await page.getByLabel(/email/i).fill(TEST_EMAIL);
+    await page.getByLabel(/^password/i).fill("MailoxSecret!2026");
+    await page.getByRole("button", { name: /^sign in$/i }).click();
+
+    await expect(page.getByLabel(/verification code/i)).toBeVisible();
+    await page.getByLabel(/verification code/i).fill("654321");
+    await page.getByRole("button", { name: /verify & open inbox/i }).click();
+
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(
+      page.getByRole("heading", { name: /all mail|inbox/i }).first()
+    ).toBeVisible();
+    expect(authState.loginVerifyCalls).toBe(2);
+    expect(authState.lastLoginChallengeToken).toBe("e2e-login-chal-1");
+  });
+
+  test("Google OAuth exchange OTP challenge renders verification on /auth/callback and redirects to next or /inbox", async ({
+    page,
+  }) => {
+    const authState = await installAuthRoutes(page, {
+      oauthOtpRequired: true,
+      loginResendCooldownSeconds: 2,
+    });
+
+    await page.goto("/auth/callback?code=oauth-otp-code&provider=google");
+
+    await expect(
+      page.getByRole("heading", { name: /confirm google sign-in/i })
+    ).toBeVisible();
+    await expect(page.getByLabel(/verification code/i)).toBeVisible();
+    expect(authState.exchangeCalls).toBe(1);
+
+    await expect(
+      page.getByRole("button", { name: /resend code in 2s/i })
+    ).toBeDisabled();
+    const resendButton = page.getByRole("button", { name: /^resend code$/i });
+    await expect(resendButton).toBeEnabled({ timeout: 5000 });
+    await resendButton.click();
+
+    await expect(
+      page.getByRole("button", { name: /resend code in 45s/i })
+    ).toBeDisabled();
+    expect(authState.loginResendCalls).toBe(1);
+    expect(authState.lastLoginChallengeToken).toBe("e2e-oauth-chal-1");
+
+    await page.getByLabel(/verification code/i).fill("654321");
+    await page.getByRole("button", { name: /verify & open inbox/i }).click();
+
+    await expect(page).toHaveURL(/\/inbox$/);
+    await expect(
+      page.getByRole("heading", { name: /all mail|inbox/i }).first()
+    ).toBeVisible();
+    expect(authState.loginVerifyCalls).toBe(1);
+    expect(authState.lastLoginChallengeToken).toBe("e2e-oauth-chal-1");
+
+    // Verify custom next parameter after Google OAuth OTP verification
+    await page.goto(
+      "/auth/callback?code=oauth-otp-code-next&provider=google&next=%2Fsettings"
+    );
+    await expect(
+      page.getByRole("heading", { name: /confirm google sign-in/i })
+    ).toBeVisible();
+    await page.getByLabel(/verification code/i).fill("654321");
+    await page.getByRole("button", { name: /verify & open inbox/i }).click();
+    await expect(page).toHaveURL(/\/settings$/);
   });
 });

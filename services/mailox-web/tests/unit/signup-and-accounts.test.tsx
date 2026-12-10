@@ -8,15 +8,20 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConnectedAccountsModal } from "@/features/auth/ConnectedAccountsModal";
+import { OAuthCallbackClient } from "@/features/auth/OAuthCallbackClient";
 import { SignupFlow } from "@/features/auth/SignupFlow";
 import { useAuthStore } from "@/stores/authStore";
 
 const mockReplace = vi.fn();
+const mockPush = vi.fn();
+let mockSearchParams = new URLSearchParams();
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
     replace: mockReplace,
+    push: mockPush,
   }),
+  useSearchParams: () => mockSearchParams,
 }));
 
 describe("SignupFlow and ConnectedAccountsModal", () => {
@@ -30,6 +35,8 @@ describe("SignupFlow and ConnectedAccountsModal", () => {
       status: "authenticated",
     });
     mockReplace.mockReset();
+    mockPush.mockReset();
+    mockSearchParams = new URLSearchParams();
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -291,5 +298,165 @@ describe("SignupFlow and ConnectedAccountsModal", () => {
         "https://github.com/login/oauth/authorize?state=xyz"
       );
     });
+  });
+
+  it("OAuthCallbackClient renders Google OTP confirmation when exchange returns otp_required and redirects to next", async () => {
+    useAuthStore.setState({
+      accessToken: null,
+      user: null,
+      workspace: null,
+      status: "unknown",
+    });
+    mockSearchParams = new URLSearchParams(
+      "code=google-code-1&provider=google&next=%2Finbox%2Fthread-1"
+    );
+
+    fetchMock
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            status: "otp_required",
+            challenge_token: "chal-oauth-1",
+            email: "user@gmail.com",
+            auth_method: "google",
+            provider: "google",
+            intent: "authenticate",
+            resend_cooldown_seconds: 60,
+            expires_in_seconds: 600,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            access_token: "oauth-otp-jwt",
+            user: { id: "u-g", email: "user@gmail.com", role: "user" },
+            workspace: { id: "w-g", name: "Google WS", org_id: "o-g" },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    render(<OAuthCallbackClient />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /confirm google sign-in/i })
+      ).toBeInTheDocument();
+    });
+
+    const otpInput = screen.getByLabelText(/verification code/i);
+    expect(otpInput).toHaveAttribute("id", "login-otp");
+    expect(
+      screen.getByRole("button", { name: /resend code in 60s/i })
+    ).toBeDisabled();
+    expect(useAuthStore.getState().accessToken).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+
+    fireEvent.change(otpInput, { target: { value: "654321" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: /verify & open inbox/i })
+    );
+
+    await waitFor(() => {
+      expect(mockReplace).toHaveBeenCalledWith("/inbox/thread-1");
+    });
+
+    const verifyCall = fetchMock.mock.calls.find(([url]) =>
+      String(url).includes("/api/v1/auth/login/verify")
+    );
+    expect(verifyCall).toBeDefined();
+    expect(JSON.parse(String(verifyCall?.[1]?.body))).toEqual({
+      challenge_token: "chal-oauth-1",
+      code: "654321",
+    });
+    expect(useAuthStore.getState()).toMatchObject({
+      accessToken: "oauth-otp-jwt",
+      status: "authenticated",
+      user: { id: "u-g", email: "user@gmail.com" },
+    });
+  });
+
+  it("OAuthCallbackClient supports resend cooldown and Back to sign in during Google OAuth OTP challenge", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      useAuthStore.setState({
+        accessToken: null,
+        user: null,
+        workspace: null,
+        status: "unknown",
+      });
+      mockSearchParams = new URLSearchParams(
+        "code=google-code-2&provider=google"
+      );
+
+      fetchMock
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              status: "otp_required",
+              challenge_token: "chal-oauth-2",
+              email: "user@gmail.com",
+              auth_method: "google",
+              provider: "google",
+              intent: "authenticate",
+              resend_cooldown_seconds: 2,
+              expires_in_seconds: 600,
+            }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+          )
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ resend_cooldown_seconds: 50 }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        );
+
+      render(<OAuthCallbackClient />);
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole("heading", { name: /confirm google sign-in/i })
+        ).toBeInTheDocument();
+      });
+
+      expect(
+        screen.getByRole("button", { name: /resend code in 2s/i })
+      ).toBeDisabled();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1100);
+      });
+
+      const resendBtn = screen.getByRole("button", { name: /^resend code$/i });
+      expect(resendBtn).toBeEnabled();
+
+      fireEvent.click(resendBtn);
+      await waitFor(() => {
+        expect(
+          screen.getByRole("button", { name: /resend code in 50s/i })
+        ).toBeDisabled();
+      });
+
+      const resendCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes("/api/v1/auth/login/resend")
+      );
+      expect(resendCall).toBeDefined();
+      expect(JSON.parse(String(resendCall?.[1]?.body))).toEqual({
+        challenge_token: "chal-oauth-2",
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /back to sign in/i }));
+      expect(
+        [...mockReplace.mock.calls, ...mockPush.mock.calls].flat()
+      ).toContain("/login");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

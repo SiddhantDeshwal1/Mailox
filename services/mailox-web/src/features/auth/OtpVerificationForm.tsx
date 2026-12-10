@@ -10,10 +10,19 @@ import {
   Loader2,
   RotateCw,
 } from "lucide-react";
-import { ApiError, resendSignupOtp, verifySignupOtp } from "@/lib/apiClient";
+import {
+  ApiError,
+  resendLoginOtp,
+  resendSignupOtp,
+  verifyLoginOtp,
+  verifySignupOtp,
+} from "@/lib/apiClient";
 
 export interface OtpVerificationFormProps {
+  mode?: "signup" | "login";
   email: string;
+  challengeToken?: string;
+  authMethod?: "password" | "google" | "github" | string;
   initialCooldownSeconds?: number;
   onBack: () => void;
   onVerified: () => void;
@@ -22,7 +31,10 @@ export interface OtpVerificationFormProps {
 const OTP_PATTERN = /^\d{6}$/;
 
 export function OtpVerificationForm({
+  mode = "signup",
   email,
+  challengeToken,
+  authMethod,
   initialCooldownSeconds = 60,
   onBack,
   onVerified,
@@ -69,10 +81,23 @@ export function OtpVerificationForm({
 
     setIsSubmitting(true);
     try {
-      await verifySignupOtp({
-        email,
-        code: normalizedCode,
-      });
+      if (mode === "login") {
+        if (!challengeToken) {
+          setServerError(
+            "Your sign-in verification session is missing or expired. Please sign in again."
+          );
+          return;
+        }
+        await verifyLoginOtp({
+          challengeToken,
+          code: normalizedCode,
+        });
+      } else {
+        await verifySignupOtp({
+          email,
+          code: normalizedCode,
+        });
+      }
       onVerified();
     } catch (error) {
       if (error instanceof ApiError) {
@@ -95,7 +120,17 @@ export function OtpVerificationForm({
     setIsResending(true);
 
     try {
-      const response = await resendSignupOtp({ email });
+      if (mode === "login" && !challengeToken) {
+        setServerError(
+          "Your sign-in verification session is missing or expired. Please sign in again."
+        );
+        return;
+      }
+
+      const response =
+        mode === "login"
+          ? await resendLoginOtp({ challengeToken: challengeToken! })
+          : await resendSignupOtp({ email });
       const nextCooldown =
         typeof response.resend_cooldown_seconds === "number" &&
         response.resend_cooldown_seconds > 0
@@ -117,12 +152,32 @@ export function OtpVerificationForm({
     }
   }
 
+  const otpInputId = mode === "login" ? "login-otp" : "signup-otp";
+  const otpErrorId = mode === "login" ? "login-otp-error" : "signup-otp-error";
+
   return (
     <div className="space-y-5">
       <div className="border-hairline bg-paper rounded-lg border px-4 py-3 text-xs">
         <p className="text-ink-secondary">
-          We sent a 6-digit verification code to{" "}
-          <span className="text-ink font-mono font-medium">{email}</span>
+          {mode === "login" ? (
+            authMethod === "google" ? (
+              <>
+                Confirm Google sign-in: enter the 6-digit verification code sent
+                to{" "}
+                <span className="text-ink font-mono font-medium">{email}</span>.
+              </>
+            ) : (
+              <>
+                We sent a 6-digit sign-in code to{" "}
+                <span className="text-ink font-mono font-medium">{email}</span>.
+              </>
+            )
+          ) : (
+            <>
+              We sent a 6-digit verification code to{" "}
+              <span className="text-ink font-mono font-medium">{email}</span>
+            </>
+          )}
         </p>
       </div>
 
@@ -162,7 +217,7 @@ export function OtpVerificationForm({
       >
         <div className="space-y-2">
           <label
-            htmlFor="signup-otp"
+            htmlFor={otpInputId}
             className="text-ink block text-sm font-medium"
           >
             Verification code
@@ -174,7 +229,7 @@ export function OtpVerificationForm({
               aria-hidden="true"
             />
             <input
-              id="signup-otp"
+              id={otpInputId}
               name="code"
               type="text"
               inputMode="numeric"
@@ -192,7 +247,7 @@ export function OtpVerificationForm({
               }}
               placeholder="000000"
               aria-invalid={Boolean(codeError)}
-              aria-describedby={codeError ? "signup-otp-error" : undefined}
+              aria-describedby={codeError ? otpErrorId : undefined}
               disabled={isSubmitting}
               className={`bg-card text-ink placeholder:text-ink-muted disabled:bg-raised/60 h-11 w-full rounded-lg border pr-4 pl-10 text-center font-mono text-lg tracking-[0.35em] tabular-nums transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus:ring-2 focus:outline-none disabled:cursor-not-allowed ${
                 codeError
@@ -202,10 +257,7 @@ export function OtpVerificationForm({
             />
           </div>
           {codeError ? (
-            <p
-              id="signup-otp-error"
-              className="text-negative text-xs font-medium"
-            >
+            <p id={otpErrorId} className="text-negative text-xs font-medium">
               {codeError}
             </p>
           ) : null}
@@ -250,7 +302,9 @@ export function OtpVerificationForm({
             strokeWidth={1.5}
             aria-hidden="true"
           />
-          <span>Use another email</span>
+          <span>
+            {mode === "login" ? "Back to sign in" : "Use another email"}
+          </span>
         </button>
 
         <button

@@ -5,6 +5,8 @@ import type {
   AuthSession,
   AuthUser,
   AuthWorkspace,
+  LoginOtpChallenge,
+  LoginResult,
   OAuthProvider,
   StartSignupInput,
 } from "@/lib/auth/types";
@@ -85,6 +87,16 @@ export interface ExchangeOAuthCodeResult {
   provider: string;
   linked: boolean;
   session: AuthSession | null;
+  otpChallenge?: LoginOtpChallenge | null;
+}
+
+export interface VerifyLoginOtpInput {
+  challengeToken: string;
+  code: string;
+}
+
+export interface ResendLoginOtpInput {
+  challengeToken: string;
 }
 
 export interface StartOAuthLinkResult {
@@ -152,6 +164,56 @@ function extractSessionFromPayload(payload: unknown): AuthSession | null {
     accessToken,
     user: data.user,
     workspace: data.workspace ?? null,
+  };
+}
+
+function extractLoginOtpChallenge(
+  payload: unknown,
+  defaults: {
+    email?: string;
+    authMethod?: string;
+    provider?: string | null;
+    intent?: string | null;
+  } = {}
+): LoginOtpChallenge | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  if (
+    record.status !== "otp_required" ||
+    typeof record.challenge_token !== "string" ||
+    record.challenge_token.length === 0
+  ) {
+    return null;
+  }
+
+  return {
+    status: "otp_required",
+    challengeToken: record.challenge_token,
+    email:
+      typeof record.email === "string" ? record.email : (defaults.email ?? ""),
+    authMethod:
+      typeof record.auth_method === "string"
+        ? record.auth_method
+        : (defaults.authMethod ?? "password"),
+    provider:
+      typeof record.provider === "string"
+        ? record.provider
+        : (defaults.provider ?? null),
+    intent:
+      typeof record.intent === "string"
+        ? record.intent
+        : (defaults.intent ?? null),
+    resendCooldownSeconds:
+      typeof record.resend_cooldown_seconds === "number"
+        ? record.resend_cooldown_seconds
+        : 60,
+    expiresInSeconds:
+      typeof record.expires_in_seconds === "number"
+        ? record.expires_in_seconds
+        : 600,
   };
 }
 
@@ -352,6 +414,9 @@ export async function fetchAuthCapabilities(): Promise<AuthCapabilities> {
       email_signup_enabled: Boolean(data.email_signup_enabled),
       google_oauth_enabled: Boolean(data.google_oauth_enabled),
       github_oauth_enabled: Boolean(data.github_oauth_enabled),
+      ...(data.login_otp_required !== undefined
+        ? { login_otp_required: Boolean(data.login_otp_required) }
+        : {}),
     };
   } catch {
     return DEFAULT_AUTH_CAPABILITIES;
@@ -360,7 +425,7 @@ export async function fetchAuthCapabilities(): Promise<AuthCapabilities> {
 
 export async function loginWithPassword(
   credentials: LoginCredentials
-): Promise<AuthSession> {
+): Promise<LoginResult> {
   const response = await fetch("/api/v1/auth/login", {
     method: "POST",
     credentials: "include",
@@ -378,6 +443,14 @@ export async function loginWithPassword(
   }
 
   const payload = await safeReadJson(response);
+  const otpChallenge = extractLoginOtpChallenge(payload, {
+    email: credentials.email,
+    authMethod: "password",
+  });
+  if (otpChallenge) {
+    return otpChallenge;
+  }
+
   const session = extractSessionFromPayload(payload);
   if (!session) {
     throw new ApiError("Unexpected response from authentication service.", {
@@ -387,7 +460,68 @@ export async function loginWithPassword(
   }
 
   useAuthStore.getState().setSession(session);
+  return { status: "authenticated", session };
+}
+
+export async function verifyLoginOtp({
+  challengeToken,
+  code,
+}: VerifyLoginOtpInput): Promise<AuthSession> {
+  const response = await fetch("/api/v1/auth/login/verify", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      challenge_token: challengeToken,
+      code,
+    }),
+  });
+
+  if (!response.ok) {
+    throw await parseApiError(
+      response,
+      "Invalid or expired verification code."
+    );
+  }
+
+  const payload = await safeReadJson(response);
+  const session = extractSessionFromPayload(payload);
+  if (!session) {
+    throw new ApiError("Unexpected verification response from server.", {
+      status: 500,
+      code: "INVALID_RESPONSE",
+    });
+  }
+
+  useAuthStore.getState().setSession(session);
   return session;
+}
+
+export async function resendLoginOtp({
+  challengeToken,
+}: ResendLoginOtpInput): Promise<ResendSignupOtpResponse> {
+  const response = await fetch("/api/v1/auth/login/resend", {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      challenge_token: challengeToken,
+    }),
+  });
+
+  if (!response.ok) {
+    throw await parseApiError(response, "Unable to resend verification code.");
+  }
+
+  const payload = await safeReadJson(response);
+  if (payload && typeof payload === "object") {
+    return payload as ResendSignupOtpResponse;
+  }
+  return {};
 }
 
 export async function startSignup(
@@ -517,23 +651,38 @@ export async function exchangeOAuthCode(
   }
 
   const payload = await safeReadJson(response);
+  const record =
+    payload && typeof payload === "object"
+      ? (payload as RawSessionPayload)
+      : {};
+  const resolvedIntent =
+    typeof record.intent === "string" ? record.intent : (input.intent ?? null);
+  const resolvedProvider =
+    typeof record.provider === "string" ? record.provider : input.provider;
+
+  const otpChallenge = extractLoginOtpChallenge(payload, {
+    authMethod: resolvedProvider,
+    provider: resolvedProvider,
+    intent: resolvedIntent,
+  });
+  if (otpChallenge) {
+    return {
+      intent: resolvedIntent,
+      provider: resolvedProvider,
+      linked: false,
+      session: null,
+      otpChallenge,
+    };
+  }
+
   const session = extractSessionFromPayload(payload);
   if (session) {
     useAuthStore.getState().setSession(session);
   }
 
-  const record =
-    payload && typeof payload === "object"
-      ? (payload as RawSessionPayload)
-      : {};
-
   return {
-    intent:
-      typeof record.intent === "string"
-        ? record.intent
-        : (input.intent ?? null),
-    provider:
-      typeof record.provider === "string" ? record.provider : input.provider,
+    intent: resolvedIntent,
+    provider: resolvedProvider,
     linked: Boolean(record.linked) || input.intent === "link",
     session,
   };

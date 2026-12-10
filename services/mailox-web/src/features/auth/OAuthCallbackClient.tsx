@@ -4,12 +4,37 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AlertCircle, ArrowLeft, Loader2, ShieldAlert } from "lucide-react";
+import { OtpVerificationForm } from "@/features/auth/OtpVerificationForm";
 import { ApiError, exchangeOAuthCode } from "@/lib/apiClient";
+import type { LoginOtpChallenge } from "@/lib/auth/types";
 
 type CallbackState =
   | { kind: "loading"; providerLabel: string }
   | { kind: "collision"; providerLabel: string }
+  | {
+      kind: "otp_challenge";
+      challenge: LoginOtpChallenge;
+      providerLabel: string;
+      nextPath: string;
+    }
   | { kind: "error"; message: string };
+
+function sanitizeNextPath(nextPath?: string | null): string {
+  if (!nextPath) {
+    return "/inbox";
+  }
+
+  const trimmed = nextPath.trim();
+  if (
+    trimmed.startsWith("/") &&
+    !trimmed.startsWith("//") &&
+    !trimmed.startsWith("/\\")
+  ) {
+    return trimmed;
+  }
+
+  return "/inbox";
+}
 
 function formatProviderLabel(provider: string | null): string {
   if (!provider) {
@@ -35,6 +60,7 @@ export function OAuthCallbackClient() {
   const intent = searchParams.get("intent");
   const errorParam = searchParams.get("error");
   const errorDescription = searchParams.get("error_description");
+  const nextPath = sanitizeNextPath(searchParams.get("next"));
   const providerLabel = formatProviderLabel(provider);
 
   const [state, setState] = useState<CallbackState>(() => {
@@ -84,6 +110,16 @@ export function OAuthCallbackClient() {
         const resolvedIntent = result.intent ?? intent;
         const resolvedProvider = result.provider || provider;
 
+        if (result.otpChallenge) {
+          setState({
+            kind: "otp_challenge",
+            challenge: result.otpChallenge,
+            providerLabel: formatProviderLabel(resolvedProvider),
+            nextPath,
+          });
+          return;
+        }
+
         if (resolvedIntent === "link") {
           router.replace(
             `/settings?connected=${encodeURIComponent(resolvedProvider)}`
@@ -91,7 +127,7 @@ export function OAuthCallbackClient() {
           return;
         }
 
-        router.replace("/inbox");
+        router.replace(nextPath);
       })
       .catch((err) => {
         if (cancelled) {
@@ -120,7 +156,7 @@ export function OAuthCallbackClient() {
     return () => {
       cancelled = true;
     };
-  }, [code, provider, intent, errorParam, providerLabel, router]);
+  }, [code, provider, intent, errorParam, providerLabel, nextPath, router]);
 
   if (state.kind === "loading") {
     return (
@@ -142,6 +178,31 @@ export function OAuthCallbackClient() {
             Exchanging one-time authorization code securely...
           </p>
         </div>
+      </div>
+    );
+  }
+
+  if (state.kind === "otp_challenge") {
+    return (
+      <div className="space-y-5">
+        <div className="space-y-1.5">
+          <h1 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em]">
+            Confirm {state.providerLabel} sign-in
+          </h1>
+          <p className="text-ink-secondary text-sm leading-relaxed">
+            Enter the verification code sent to your email to finish signing in.
+          </p>
+        </div>
+
+        <OtpVerificationForm
+          mode="login"
+          email={state.challenge.email}
+          challengeToken={state.challenge.challengeToken}
+          authMethod={state.challenge.provider ?? provider ?? "google"}
+          initialCooldownSeconds={state.challenge.resendCooldownSeconds}
+          onBack={() => router.replace("/login")}
+          onVerified={() => router.replace(state.nextPath)}
+        />
       </div>
     );
   }
