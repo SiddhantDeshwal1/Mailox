@@ -206,6 +206,7 @@ class MigrationFilesTests(unittest.TestCase):
                 "0001_initial_auth_schema.sql",
                 "0002_signup_otp_oauth_outbox.sql",
                 "0003_outbox_leases_reconciliation.sql",
+                "0004_login_otp_challenges.sql",
             ],
         )
         for migration in migrations:
@@ -280,6 +281,17 @@ class MigrationFilesTests(unittest.TestCase):
         ):
             self.assertIn(required, m3)
 
+        m4 = sql_by_name["0004_login_otp_challenges.sql"]
+        for required in (
+            "ADD COLUMN IF NOT EXISTS welcome_sent_at TIMESTAMPTZ NULL",
+            "login_challenges",
+            "auth_method IN ('password', 'google', 'github')",
+            "challenge_token_hash TEXT UNIQUE NOT NULL",
+            "login_challenges_active_user_uidx",
+            "WHERE consumed_at IS NULL AND invalidated_at IS NULL",
+        ):
+            self.assertIn(required, m4)
+
 
 class MigrationRunnerTests(unittest.TestCase):
     """Test migrate advisory locking, ordering, idempotency, and tamper detection."""
@@ -294,11 +306,12 @@ class MigrationRunnerTests(unittest.TestCase):
                 "0001_initial_auth_schema.sql",
                 "0002_signup_otp_oauth_outbox.sql",
                 "0003_outbox_leases_reconciliation.sql",
+                "0004_login_otp_challenges.sql",
             ],
         )
         self.assertEqual(conn.locks_acquired, [742910482])
         self.assertEqual(conn.locks_released, [742910482])
-        self.assertEqual(len(conn.schema_migrations), 3)
+        self.assertEqual(len(conn.schema_migrations), 4)
 
         # Second run should skip all migrations cleanly.
         applied_second = mailox_db.apply_migrations(conn, MIGRATIONS_DIR)
