@@ -1,15 +1,13 @@
-import sys
 import os
-from dotenv import load_dotenv
+import sys
+
 from huggingface_hub import hf_hub_download
 from llama_cpp import Llama
-from mailox.features.email_classification.categories import (
-    get_parent_labels,
-    get_child_labels,
-)
 
-# Load environment variables from the .env file
-load_dotenv()
+from mailox.features.email_classification.categories import (
+    get_child_labels,
+    get_parent_labels,
+)
 
 print(
     "  -> [Gemma Router] Locating optimized GGUF weights for CPU inference...",
@@ -21,7 +19,7 @@ print(
 model_path = hf_hub_download(
     repo_id="bartowski/gemma-2-9b-it-GGUF",
     filename="gemma-2-9b-it-Q4_K_M.gguf",
-    token=os.getenv("HF_TOKEN"),  # Securely fetches the token from .env
+    token=os.getenv("HF_TOKEN"),  # Reads token from process env (RAM-injected)
 )
 
 print(
@@ -76,7 +74,7 @@ def classify_hierarchical(email_text: str) -> tuple[str, str]:
 
     # --- Parent Step ---
     print(
-        f"  -> [Gemma Router] Step 1: Asking Gemma for Parent Category...",
+        "  -> [Gemma Router] Step 1: Asking Gemma for Parent Category...",
         file=sys.stderr,
     )
     p_prompt = f"""You are an expert email routing AI. 

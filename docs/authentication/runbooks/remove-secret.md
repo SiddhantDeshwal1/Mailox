@@ -33,7 +33,7 @@ python3 scripts/authentication/validate-secret-names.py --manifest deploy/config
 3. On `alpha-home-01`, re-run [../../../scripts/authentication/fetch-oci-secrets.py](../../../scripts/authentication/fetch-oci-secrets.py) to regenerate RAM-only `.env` files (`backend.env`, `worker.env`, `migrate.env`, `postgres.env`, `web.env`) without the retired variable:
 
 ```bash
-python3 scripts/authentication/fetch-oci-secrets.py --config deploy/config/oci-secrets.json
+python3 scripts/authentication/fetch-oci-secrets.py --manifest deploy/config/oci-secrets.json
 ```
 
 4. Restart the affected services via [../../../scripts/deployment/](../../../scripts/deployment/) (or `systemctl --user restart mailox-backend.service mailox-outbox-worker.service`).

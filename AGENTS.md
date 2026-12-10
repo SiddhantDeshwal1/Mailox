@@ -4,7 +4,9 @@ Operational rules, security boundaries, and documentation map for AI agents work
 
 ## Global Security Rules
 
-- **Vault & RAM Only:** All passwords, API keys, JWT secrets, OAuth client secrets, and database credentials live strictly in OCI Vault (`alpha-vault-01`) and runtime RAM (`/dev/shm` or `$XDG_RUNTIME_DIR`).
+- **Vault & RAM Only:** All passwords, API keys, JWT secrets, OAuth client secrets, encryption wrapping keys, and database credentials live strictly in OCI Vault (`alpha-vault-01`) and runtime RAM (`/dev/shm` or `$XDG_RUNTIME_DIR`).
+- **Approved Security Policy Exception (Gmail OAuth Tokens in External MongoDB):** Encrypted end-user Gmail OAuth access/refresh tokens (AES-256-GCM with per-record AAD and `key_version`) may be stored in the external MongoDB database outside Podman scope, while the wrapping key (`alpha-home-01-mailox-oauth-encryption-key`) and all application credentials remain strictly in OCI Vault `alpha-vault-01` and host RAM.
+- **Conditional Vault Manifest Rules:** Conditional `when:` (and `when_nonempty:`) rules in `deploy/config/oci-secrets.json` are allowed for active feature toggles.
 - **Zero Secrets in Files or Git:** Never commit secrets, never write real secrets into `.env*`, Dockerfiles, Podman Quadlets, Ansible vars, or git history.
 - **No Secret Output:** Never print, echo, or log secret values in terminal commands, CI output, or application logs.
 - **Secret-Free Frontend:** Keep `mailox-web` 100% secret-free. Never inject database, JWT, OAuth, or Vault credentials into `mailox-web` build args, container images, or runtime environments.
@@ -64,17 +66,22 @@ Whenever a task involves API keys, passwords, JWT/OAuth secrets, SSH access, or 
   - `scripts/deployment/deploy.sh`
   - `scripts/deployment/healthcheck.sh`
 
+### Documentation Governance & Exceptions
+- Root `README.md`, `AGENTS.md`, `RULES.md`, `SPRINT.md`, and `.agents/skills/*/SKILL.md` (alongside service-local `services/*/README.md`) stay at their canonical paths; all other documentation lives under `docs/`, and completed/historical notes move to `docs/history/`.
+- [RULES.md](RULES.md) — project governance, sprint workflow (`docs/PROGRESS.md` & `SPRINT.md`), and archiving policy (`AGENTS.md` is authoritative on conflicts).
+
 ### Skills
 - [.agents/skills/manage-secrets/SKILL.md](.agents/skills/manage-secrets/SKILL.md) — OCI Vault secrets, API keys, JWT/OAuth credentials, and SSH access
 - [.agents/skills/manage-database/SKILL.md](.agents/skills/manage-database/SKILL.md) — PostgreSQL schema, migrations (`services/mailox-db`), owner seeding (`seed-owner`), backups, and DB credentials
 - [.agents/skills/deploy-service/SKILL.md](.agents/skills/deploy-service/SKILL.md) — Caddy, Podman Quadlets (`mailox-net`, `mailox-postgres`), Ansible bootstrap, `pull-deploy.sh`, `deploy.sh`, and rollbacks
+- [.agents/skills/git-commit/SKILL.md](.agents/skills/git-commit/SKILL.md) — Pre-commit progress/sprint verification, security checks, commit formatting, and `docs/history/` archiving
 
 ## Quick Verification
 
 Run these non-secret-exposing checks after infrastructure, Vault, or deployment edits:
 
 ```bash
-python3 scripts/authentication/validate-secret-names.py --config deploy/config/oci-secrets.json
+python3 scripts/authentication/validate-secret-names.py --manifest deploy/config/oci-secrets.json
 bash scripts/authentication/check-vault-health.sh
 bash scripts/deployment/healthcheck.sh
 ```

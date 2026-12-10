@@ -18,17 +18,14 @@
 =============================================================================
 """
 
-import sys
 import os
+import sys
 import time
 import traceback
-from dotenv import load_dotenv
+
 from transformers import logging as hf_logging
 
-# This automatically finds your .env file and loads the variables into the system
-load_dotenv()
-
-# Now you can safely grab the token without hardcoding it
+# Read token from process env (RAM-injected)
 HF_TOKEN = os.getenv("HF_TOKEN")
 
 hf_logging.set_verbosity_info()
@@ -47,7 +44,7 @@ try:
     )
 
     print("[INIT] All modules loaded successfully!\n", file=sys.stderr)
-except Exception as e:
+except Exception:
     print(f"\n--- FATAL IMPORT ERROR ---\n{traceback.format_exc()}", file=sys.stderr)
     sys.exit(1)
 
@@ -62,7 +59,7 @@ def process_email_classification(email_text: str) -> tuple[str, str]:
         parent, child = classify_hierarchical(email_text)
         return parent, child
 
-    except Exception as e:
+    except Exception:
         print(
             f"\n--- FATAL PIPELINE ERROR ---\n{traceback.format_exc()}", file=sys.stderr
         )
@@ -86,7 +83,7 @@ if __name__ == "__main__":
             continue
 
         try:
-            with open(file_path, "r", encoding="utf-8") as f:
+            with open(file_path, encoding="utf-8") as f:
                 content = f.read()
 
             start_time = time.time()
@@ -99,7 +96,7 @@ if __name__ == "__main__":
                 flush=True,
             )
 
-        except Exception as e:
+        except Exception:
             print(
                 f"\n--- FATAL FILE ERROR ---\n{traceback.format_exc()}", file=sys.stderr
             )

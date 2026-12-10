@@ -1,4 +1,5 @@
 import sys
+
 from transformers import pipeline
 
 print("  -> [Spam Gate] Initializing BERT-tiny model weights...", file=sys.stderr)

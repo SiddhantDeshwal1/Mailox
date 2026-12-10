@@ -1,6 +1,6 @@
 # mailox-backend
 
-FastAPI authentication API and PostgreSQL transactional outbox worker for Mailox (`api.mailox.me`).
+FastAPI authentication API and PostgreSQL transactional outbox worker for Mailox (served same-origin via Caddy at `https://mailox.me/api/v1/*`).
 
 ## Architecture
 
@@ -42,6 +42,7 @@ FastAPI authentication API and PostgreSQL transactional outbox worker for Mailox
 | `PUBLIC_WEB_URL` | `http://localhost:3000` | Must start with `https://` in production or when `COOKIE_SECURE=true` |
 | `PUBLIC_API_URL` | `http://localhost:8000` | Used to derive default OAuth callback URIs |
 | `RESEND_ENABLED` | `false` | Requires non-placeholder `RESEND_API_KEY` when enabled |
+| `LOGIN_OTP_REQUIRED` | `true` | Requires 6-digit Email OTP verification on sign-in when enabled |
 | `RESEND_FROM_EMAIL` | `Mailox <no-reply@mailox.me>` | Default transactional sender |
 | `RESEND_WELCOME_FROM_EMAIL` | `Mailox <welcome-no-reply@mailox.me>` | Default welcome email sender |
 | `GOOGLE_OAUTH_ENABLED` | `false` | Requires `GOOGLE_CLIENT_ID` & `GOOGLE_CLIENT_SECRET` when enabled |

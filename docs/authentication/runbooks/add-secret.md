@@ -115,7 +115,7 @@ python3 scripts/authentication/validate-secret-names.py --manifest deploy/config
 1. SSH to `alpha-home-01` as `opc` (see [../ssh.md](../ssh.md)) and pull secrets into RAM-only `$XDG_RUNTIME_DIR` / `/dev/shm` (`0600`):
 
 ```bash
-python3 scripts/authentication/fetch-oci-secrets.py --config deploy/config/oci-secrets.json
+python3 scripts/authentication/fetch-oci-secrets.py --manifest deploy/config/oci-secrets.json
 ```
 
 2. Restart the affected service(s) via [../../../scripts/deployment/](../../../scripts/deployment/) (or `systemctl --user restart mailox-backend.service`) so `validate_runtime_settings()` loads the updated `.env` file.

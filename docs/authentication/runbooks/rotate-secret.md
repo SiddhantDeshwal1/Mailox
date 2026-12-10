@@ -102,7 +102,7 @@ unset NEW_SECRET_B64
 On `alpha-home-01`:
 
 ```bash
-python3 scripts/authentication/fetch-oci-secrets.py --config deploy/config/oci-secrets.json
+python3 scripts/authentication/fetch-oci-secrets.py --manifest deploy/config/oci-secrets.json
 ```
 
 Restart the affected services via [../../../scripts/deployment/](../../../scripts/deployment/) (for example `mailox-backend.service`, `mailox-outbox-worker.service`). Note that `mailox-web` (`web.env`) holds **zero secrets** and does not require secret-driven restarts unless non-secret public settings changed.

@@ -1,0 +1,27 @@
+# Mailox Master Progress & Roadmap
+
+All Mailox roadmap tasks and Gmail product phases are registered here using structured task IDs (`V1_001`–`V1_006`) prior to sprint loading in [SPRINT.md](../SPRINT.md), per [RULES.md](../RULES.md).
+
+## V1 Gmail Product Phases
+
+- [x] `V1_001` — **Phase 1: Governance, Documentation, Skills & AI-Script Cleanup**
+  - Reconcile `RULES.md` with `AGENTS.md` (Mailox naming, `deploy/` & `scripts/` paths, `--manifest` flag alignment, documentation exceptions, conditional `when:` rules, and AES-256-GCM Gmail OAuth token exception for external MongoDB).
+  - Add `.agents/skills/git-commit/SKILL.md`, `docs/PROGRESS.md`, and root `SPRINT.md`.
+  - Refresh root `README.md` (and service READMEs where outdated), archive `HelpingNotes/` into `docs/history/`, remove `load_dotenv()` from `mailox-ai` classification runtime, and consolidate AI dataset scripts into `services/mailox-ai/tests/features/email_classification/generate_dataset.py`.
+
+- [x] `V1_002` — **Phase 2: Gmail OAuth Token Encryption & External MongoDB + GridFS Wiring**
+  - Provision wrapping key rule `alpha-home-01-mailox-oauth-encryption-key` and `alpha-home-01-mailox-mongodb-password` in `deploy/config/oci-secrets.json` + RAM-only `fetch-oci-secrets.py` target materialization (`backend`, `mail-worker`, `migrate`).
+  - Configure external MongoDB (outside Podman scope) + GridFS (`mail_attachment_blobs`) indexes in `services/mailox-db/mongo_indexes.py`, Ansible `deploy/ansible/roles/mongodb/`, and `AesGcmTokenCipher` with per-record AAD and `key_version` in `services/mailox-backend/app/mail/crypto.py`.
+
+- [x] `V1_003` — **Phase 3: Gmail Account Linking, Backfill, Pub/Sub Push & Incremental Sync Engine**
+  - Add Gmail OAuth mailbox-connect (`gmail.modify`), encrypted token persistence, `users.watch()` registration & renewal, OIDC Pub/Sub webhook (`/api/v1/mail/webhooks/google`), bounded 90-day backfill, `historyId` incremental sync worker, `nh3` HTML sanitization, and authenticated GridFS attachment streaming.
+
+- [x] `V1_004` — **Phase 4: Compose, Drafts, Scheduling, Undo Send & NVIDIA AI Consent Adapter**
+  - Implement atomic draft optimistic revision locking (`409 REVISION_CONFLICT`), magic-byte validated GridFS uploads, idempotent sending (`undo_pending` / `scheduled` / `queued`), Sent reconciliation (`in:sent rfc822msgid:...`), and consent-gated NVIDIA NIM adapter (`/api/v1/ai/*`) with prompt-injection delimiter guards.
+
+- [x] `V1_005` — **Phase 5: Secret-Free Full Mail UI, Legal Pages & Multi-Viewport Suites (`mailox-web`)**
+  - Build Gmail onboarding & multi-account manager, virtualized keyboard-navigable thread list, sandboxed HTML reader with remote-image blocking, composer drawer/full-screen with autosave conflict & schedule/Undo Send, Settings tabs + AI consent toggle, and unauthenticated `/privacy` + `/terms` routes with unit & Playwright E2E coverage.
+
+- [ ] `V1_006` — **Phase 6: Production Enablement & Google Verification Launch**
+  - [x] Ship Ansible host MongoDB role, `mail-worker` deploy/healthcheck integration, Caddy SSE `flush_interval -1`, and CI/CD pipelines.
+  - [ ] Operator enablement on `alpha-home-01`: provision `alpha-home-01-mailox-mongodb-password`, `alpha-home-01-mailox-oauth-encryption-key`, flip `gmail_sync_enabled` & `mongodb_host_install_enabled`, run Ansible bootstrap, and complete Google `gmail.modify` + CASA Tier 2 public verification.

@@ -65,7 +65,7 @@ Do **not** trigger for general frontend UI work (`mailox-web` must remain 100% s
 1. Read `docs/authentication/README.md` for target RAM paths (`/dev/shm` or `$XDG_RUNTIME_DIR`).
 2. Run the fetch script on the target host:
    ```bash
-   python3 scripts/authentication/fetch-oci-secrets.py --config deploy/config/oci-secrets.json
+   python3 scripts/authentication/fetch-oci-secrets.py --manifest deploy/config/oci-secrets.json
    ```
 3. Confirm output files exist in RAM with `0600` permissions without printing their contents.
 
@@ -79,7 +79,7 @@ Do **not** trigger for general frontend UI work (`mailox-web` must remain 100% s
 Run these checks after every change (none expose secret values):
 ```bash
 # 1. Validate all configured secret names
-python3 scripts/authentication/validate-secret-names.py --config deploy/config/oci-secrets.json
+python3 scripts/authentication/validate-secret-names.py --manifest deploy/config/oci-secrets.json
 
 # 2. Check OCI Vault health & secret availability (when OCI auth is configured)
 bash scripts/authentication/check-vault-health.sh
