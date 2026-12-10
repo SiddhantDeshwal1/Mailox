@@ -9,6 +9,18 @@ mailox.me {
 		reverse_proxy 127.0.0.1:8200
 	}
 
+	handle /api/v1/mail/events {
+		reverse_proxy 127.0.0.1:8200 {
+			flush_interval -1
+		}
+	}
+
+	handle /api/v1/ai/* {
+		reverse_proxy 127.0.0.1:8200 {
+			flush_interval -1
+		}
+	}
+
 	handle /api/v1/* {
 		reverse_proxy 127.0.0.1:8200
 	}

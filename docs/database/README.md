@@ -1,6 +1,6 @@
 # Mailox Database Architecture (`services/mailox-db`)
 
-This document covers the PostgreSQL 16 Alpine deployment, RAM-backed secret handling, forward-only SQL migrations, and idempotent owner seeding implemented in `services/mailox-db`.
+This document covers the PostgreSQL 16 Alpine deployment, external native OS MongoDB + GridFS datastore (`mongod.service`), RAM-backed secret handling, forward-only migrations, and idempotent owner seeding implemented in `services/mailox-db`.
 
 ## 1. PostgreSQL 16 Alpine Quadlet Architecture
 
@@ -25,7 +25,8 @@ To prevent database passwords from ever being written to persistent disk or `.en
 All Mailox secrets in `alpha-vault-01` follow the [Server & OCI Resource Naming Standards](../architecture/servers.md):
 
 - **Canonical PostgreSQL password secret**: `alpha-home-01-mailox-postgres-password`
-- **Explicit technology requirement**: The database technology (`postgres`) **must** be explicitly named. Never use generic names such as `*-database-password` or abbreviated names such as `*-pass`.
+- **Canonical MongoDB password secret**: `alpha-home-01-mailox-mongodb-password` (conditional on `GMAIL_SYNC_ENABLED=true`)
+- **Explicit technology requirement**: The database technology (`postgres`, `mongodb`) **must** be explicitly named. Never use generic names such as `*-database-password` or abbreviated names such as `*-pass`.
 - **Mailox-only scope**: All secrets must be prefixed with `alpha-home-01-mailox-*`.
 - **No encoded versions**: Never append `-v1`, `-v2`, or timestamps to the secret name.
 - **Frontend isolation**: `mailox-web` must never receive `alpha-home-01-mailox-postgres-password` or any database credentials.
@@ -59,7 +60,18 @@ Initial owner account provisioning is handled by `services/mailox-db/main.py` (`
 
 ---
 
-## 5. Operational Scripts & Runbooks
+## 5. External MongoDB + GridFS Store (Outside Podman Scope)
+
+Mail payloads, normalized threads, Gmail sync watermarks, and GridFS attachments reside in **MongoDB** (`mailox_mail` database), operated as a native OS service (`mongod.service`) outside Podman on `alpha-home-01` (or an external `mongodb+srv://` cluster via `MONGODB_URL_OVERRIDE`):
+
+- **Provisioning**: Managed via the Ansible `mongodb` role (`deploy/ansible/roles/mongodb/`, gated by `mongodb_host_install_enabled: "false"` by default).
+- **Security**: `SCRAM-SHA-256` authentication is enforced (`security.authorization: enabled`), `mongod` binds strictly to `127.0.0.1` + the Podman bridge/private gateway IP (never `0.0.0.0`), and `firewalld` limits TCP `27017` strictly to Podman/trusted CIDRs.
+- **Container connectivity**: `mailox-backend`, `mailox-mail-worker`, and `mailox-db-migrate` connect via `--add-host=host.containers.internal:host-gateway` using the `MONGODB_URL` derived at deploy time by `scripts/authentication/fetch-oci-secrets.py`.
+- **Index migrations (`migrate-mongo`)**: When `GMAIL_SYNC_ENABLED=true`, `scripts/deployment/deploy.sh` runs `mailox-db-migrate migrate-mongo` to ensure MongoDB collection schemas and indexes exist idempotently.
+
+---
+
+## 6. Operational Scripts & Runbooks
 
 Ansible syncs runtime scripts from `scripts/database/` onto `alpha-home-01` under `/opt/mailox/bin/`.
 
@@ -70,7 +82,7 @@ Ansible syncs runtime scripts from `scripts/database/` onto `alpha-home-01` unde
 
 ---
 
-## 6. Related Documentation
+## 7. Related Documentation
 
 - [Run Migrations Runbook](./runbooks/run-migrations.md)
 - [Seed Owner Runbook](./runbooks/seed-owner.md)

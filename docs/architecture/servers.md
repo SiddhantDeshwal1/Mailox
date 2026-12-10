@@ -8,7 +8,7 @@ Format: **`<namespace>-<role>-<index>`**
 
 | Hostname | Namespace | Role | Index | Purpose |
 | --- | --- | --- | --- | --- |
-| `alpha-home-01` | `alpha` | `home` | `01` | Primary Mailox application host (Caddy, `mailox-web`, `mailox-backend`, `mailox-outbox-worker`, `mailox-postgres`) |
+| `alpha-home-01` | `alpha` | `home` | `01` | Primary Mailox application host (Caddy, `mailox-web`, `mailox-backend`, `mailox-outbox-worker`, `mailox-mail-worker`, `mailox-postgres`, external `mongod.service`) |
 | `alpha-home-02` | `alpha` | `home` | `02` | Secondary / standby application host |
 | `alpha-infra-01` | `alpha` | `infra` | `01` | Primary shared infrastructure & automation host |
 | `alpha-infra-02` | `alpha` | `infra` | `02` | Secondary supporting infrastructure host |
@@ -47,7 +47,7 @@ Format: **`<namespace>-<resource-type>-<purpose>-<index>`** (omitting `<purpose>
 Mailox secrets in `alpha-vault-01` follow `<host>-<service>-<component>-<purpose>`:
 
 - **Required prefix**: `alpha-home-01-mailox-*` (scoped strictly to Mailox on `alpha-home-01`).
-- **Explicit DB technology**: `alpha-home-01-mailox-postgres-password` (**never** `*-database-password` or `*-pass`).
+- **Explicit DB technology**: `alpha-home-01-mailox-postgres-password` and `alpha-home-01-mailox-mongodb-password` (**never** `*-database-password` or `*-pass`).
 - **Deployment manifest**: `versions.json` secret stored in `alpha-vault-01` for `pull-deploy.sh`.
 
 ---

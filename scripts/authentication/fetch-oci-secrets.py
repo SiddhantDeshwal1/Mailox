@@ -22,7 +22,7 @@ import tempfile
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 DEFAULT_BASE_ENV = Path("/opt/mailox/env/prod.env")
 DEFAULT_VAULT_ENV = Path("/opt/mailox/env/oci-vault.env")
@@ -33,6 +33,7 @@ ALL_TARGETS: Tuple[str, ...] = (
     "postgres",
     "backend",
     "worker",
+    "mail-worker",
     "migrate",
     "ai",
     "web",
@@ -62,7 +63,8 @@ ARGON2ID_PHC_RE = re.compile(
 
 WEB_FORBIDDEN_KEY_RE = re.compile(
     r"(?:PASSWORD|PASSWD|_PASS$|SECRET|TOKEN|API_KEY|PRIVATE_KEY|CLIENT_SECRET|"
-    r"AUTH_KEY|SIGNING_KEY|DATABASE_URL|POSTGRES_URL|DSN|CREDENTIAL|PASSWORD_HASH)",
+    r"AUTH_KEY|SIGNING_KEY|ENCRYPTION_KEY|DATABASE_URL|POSTGRES_URL|MONGODB_URL|"
+    r"DSN|CREDENTIAL|PASSWORD_HASH)",
     re.IGNORECASE,
 )
 
@@ -397,15 +399,40 @@ def atomic_write_file(path: Path, content: str, mode: int = 0o600) -> None:
         raise
 
 
+def _merge_query_params(
+    *raw_queries: str,
+    scheme: str,
+    auth_source: str,
+) -> str:
+    """Merge URL query parameter fragments without duplicating authSource."""
+    parts: List[str] = [q.lstrip("?") for q in raw_queries if q and q.lstrip("?")]
+    combined = "&".join(parts)
+    if scheme.startswith("mongodb") and auth_source:
+        existing_keys = {
+            item.split("=", 1)[0]
+            for item in combined.split("&")
+            if item and "=" in item
+        }
+        if "authSource" not in existing_keys:
+            parts.append(f"authSource={quote(auth_source, safe='')}")
+            combined = "&".join(parts)
+    return combined
+
+
 def build_derived_urls(
     manifest: Dict[str, Any],
     merged_env: Dict[str, str],
     resolved_secrets: Dict[str, str],
     selected_targets: Sequence[str],
 ) -> Dict[str, Tuple[str, List[str]]]:
-    """Construct derived URLs (e.g. POSTGRES_URL) with URL-encoded credentials."""
+    """Construct derived URLs (e.g. POSTGRES_URL, MONGODB_URL) with URL-encoded credentials."""
     results: Dict[str, Tuple[str, List[str]]] = {}
     target_set = set(selected_targets)
+    secret_specs_by_env = {
+        spec["env_var"]: spec
+        for spec in manifest.get("secrets", [])
+        if isinstance(spec, dict) and "env_var" in spec
+    }
 
     for entry in manifest.get("derived_urls", []):
         entry_targets = list(entry.get("targets", []))
@@ -414,12 +441,21 @@ def build_derived_urls(
         env_var = entry["env_var"]
         password_env = entry["password_env"]
         if password_env not in resolved_secrets:
+            pw_spec = secret_specs_by_env.get(password_env)
+            if pw_spec is not None and not evaluate_required(
+                pw_spec["required"], merged_env
+            ):
+                continue
             raise SecretFetchError(
                 f"Cannot derive '{env_var}': required secret '{password_env}' "
                 "was not resolved"
             )
 
-        scheme = entry.get("scheme", "postgresql")
+        scheme_env = entry.get("scheme_env", "")
+        scheme = (
+            (merged_env.get(scheme_env, "").strip() if scheme_env else "")
+            or entry.get("scheme", "postgresql")
+        )
         user = (
             merged_env.get(entry.get("user_env", "POSTGRES_USER"), "").strip()
             or entry.get("default_user", "mailox")
@@ -436,10 +472,72 @@ def build_derived_urls(
             merged_env.get(entry.get("db_env", "POSTGRES_DB"), "").strip()
             or entry.get("default_db", "mailox")
         )
+        auth_source_env = entry.get("auth_source_env", "")
+        auth_source = (
+            (merged_env.get(auth_source_env, "").strip() if auth_source_env else "")
+            or entry.get("default_auth_source", "")
+        )
+        params_env = entry.get("params_env", "")
+        extra_params = merged_env.get(params_env, "").strip() if params_env else ""
+        override_env = entry.get("override_env", "")
+        override_val = merged_env.get(override_env, "").strip() if override_env else ""
 
         encoded_user = quote(user, safe="")
         encoded_password = quote(resolved_secrets[password_env], safe="")
-        url = f"{scheme}://{encoded_user}:{encoded_password}@{host}:{port}/{db}"
+
+        if override_val:
+            if "://" in override_val:
+                parts = urlsplit(override_val)
+                if parts.password is not None:
+                    raise SecretValidationError(
+                        f"{override_env} must not contain an embedded password"
+                    )
+                eff_scheme = parts.scheme or scheme
+                eff_host = parts.hostname or ""
+                if not eff_host:
+                    raise SecretValidationError(
+                        f"{override_env} is missing a hostname"
+                    )
+                if parts.port is not None and eff_scheme != "mongodb+srv":
+                    eff_host = f"{eff_host}:{parts.port}"
+                eff_user = (
+                    quote(parts.username, safe="")
+                    if parts.username
+                    else encoded_user
+                )
+                eff_path = (
+                    parts.path if parts.path and parts.path != "/" else f"/{db}"
+                )
+                query_str = _merge_query_params(
+                    parts.query,
+                    extra_params,
+                    scheme=eff_scheme,
+                    auth_source=auth_source,
+                )
+                url = f"{eff_scheme}://{eff_user}:{encoded_password}@{eff_host}{eff_path}"
+            else:
+                eff_scheme = "mongodb+srv" if scheme.startswith("mongodb") else scheme
+                query_str = _merge_query_params(
+                    extra_params,
+                    scheme=eff_scheme,
+                    auth_source=auth_source,
+                )
+                url = f"{eff_scheme}://{encoded_user}:{encoded_password}@{override_val}/{db}"
+        else:
+            host_part = (
+                host
+                if scheme == "mongodb+srv" or not port
+                else f"{host}:{port}"
+            )
+            query_str = _merge_query_params(
+                extra_params,
+                scheme=scheme,
+                auth_source=auth_source,
+            )
+            url = f"{scheme}://{encoded_user}:{encoded_password}@{host_part}/{db}"
+
+        if query_str:
+            url = f"{url}?{query_str}"
         results[env_var] = (url, entry_targets)
 
     return results
@@ -521,10 +619,20 @@ def materialize_secrets(
             "GOOGLE_OAUTH_ENABLED",
             "GITHUB_OAUTH_ENABLED",
             "MAILOX_AI_ENABLED",
+            "GMAIL_SYNC_ENABLED",
+            "NVIDIA_AI_ENABLED",
             "POSTGRES_USER",
             "POSTGRES_HOST",
             "POSTGRES_PORT",
             "POSTGRES_DB",
+            "MONGODB_USER",
+            "MONGODB_HOST",
+            "MONGODB_PORT",
+            "MONGODB_DB",
+            "MONGODB_SCHEME",
+            "MONGODB_AUTH_SOURCE",
+            "MONGODB_URL_PARAMS",
+            "MONGODB_URL_OVERRIDE",
         ):
             merged_env[key] = val
 
@@ -667,6 +775,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--manifest",
+        "--config",
+        dest="manifest",
         type=Path,
         default=DEFAULT_MANIFEST,
         help=f"Path to oci-secrets.json manifest (default: {DEFAULT_MANIFEST})",

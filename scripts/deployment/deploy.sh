@@ -145,17 +145,23 @@ start_live_stack() {
         worker_env_args+=(--env-file "${env_dir}/worker.env")
     fi
 
+    local -a mail_worker_env_args=("${backend_env_args[@]}")
+    if [[ -f "${env_dir}/mail-worker.env" ]]; then
+        mail_worker_env_args+=(--env-file "${env_dir}/mail-worker.env")
+    fi
+
     local -a web_env_args=()
     if [[ -f "${env_dir}/web.env" ]]; then
         web_env_args+=(--env-file "${env_dir}/web.env")
     fi
 
-    podman rm -f mailox-web mailox-outbox-worker mailox-backend >/dev/null 2>&1 || true
+    podman rm -f mailox-web mailox-mail-worker mailox-outbox-worker mailox-backend >/dev/null 2>&1 || true
 
     echo "[deploy] Starting mailox-backend (${backend_img})..."
     podman run -d \
         --name mailox-backend \
         --network mailox-net \
+        --add-host=host.containers.internal:host-gateway \
         --restart=always \
         -p 127.0.0.1:8200:8000 \
         "${backend_env_args[@]}" \
@@ -172,6 +178,17 @@ start_live_stack() {
         --label app.mailox.service=mailox-outbox-worker \
         --label "app.mailox.revision=${revision}" \
         "$backend_img" python -m app.auth.worker >/dev/null
+
+    echo "[deploy] Starting mailox-mail-worker (${backend_img})..."
+    podman run -d \
+        --name mailox-mail-worker \
+        --network mailox-net \
+        --add-host=host.containers.internal:host-gateway \
+        --restart=always \
+        "${mail_worker_env_args[@]}" \
+        --label app.mailox.service=mailox-mail-worker \
+        --label "app.mailox.revision=${revision}" \
+        "$backend_img" python -m app.mail.worker >/dev/null
 
     echo "[deploy] Starting mailox-web (${web_img})..."
     podman run -d \
@@ -366,7 +383,7 @@ fi
 "${MAILOX_BIN_DIR}/fetch-oci-secrets.py" "${fetch_args[@]}"
 ensure_database_url_in_env_dir "$RAM_DIR"
 
-for required_env in postgres.env migrate.env backend.env web.env; do
+for required_env in postgres.env migrate.env backend.env mail-worker.env web.env; do
     if [[ ! -f "${RAM_DIR}/${required_env}" ]]; then
         echo "ERROR: fetch-oci-secrets.py did not generate ${RAM_DIR}/${required_env}." >&2
         exit 1
@@ -437,6 +454,19 @@ migrate_env_args+=(--env-file "${RAM_DIR}/migrate.env")
 
 podman run --rm --network mailox-net "${migrate_env_args[@]}" "$MIGRATE_IMAGE_DIGEST" migrate
 
+GMAIL_SYNC_VAL="${GMAIL_SYNC_ENABLED:-}"
+if [[ -z "$GMAIL_SYNC_VAL" && -f "$PROD_ENV" ]]; then
+    GMAIL_SYNC_VAL="$(parse_env_value "$PROD_ENV" "GMAIL_SYNC_ENABLED")"
+fi
+if [[ "${GMAIL_SYNC_VAL,,}" == "true" ]]; then
+    echo "[deploy] Running mailox-db-migrate migrate-mongo..."
+    podman run --rm --network mailox-net \
+        --add-host=host.containers.internal:host-gateway \
+        "${migrate_env_args[@]}" "$MIGRATE_IMAGE_DIGEST" migrate-mongo
+else
+    echo "[deploy] Skipping migrate-mongo (GMAIL_SYNC_ENABLED=${GMAIL_SYNC_VAL:-false})."
+fi
+
 OWNER_EMAIL_VAL="${OWNER_EMAIL:-$(parse_env_value "${RAM_DIR}/migrate.env" "OWNER_EMAIL")}"
 if [[ -n "$OWNER_EMAIL_VAL" ]]; then
     podman run --rm --network mailox-net "${migrate_env_args[@]}" "$MIGRATE_IMAGE_DIGEST" seed-owner
@@ -457,6 +487,7 @@ cand_backend_env_args+=(--env-file "${RAM_DIR}/backend.env")
 podman run -d \
     --name mailox-backend-candidate \
     --network mailox-net \
+    --add-host=host.containers.internal:host-gateway \
     -p 127.0.0.1:18200:8000 \
     "${cand_backend_env_args[@]}" \
     "$BACKEND_IMAGE_DIGEST" >/dev/null

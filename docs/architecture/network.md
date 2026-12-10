@@ -47,6 +47,8 @@ On `alpha-home-01`, **Caddy** is the sole listener bound to public ports `80` an
 | --- | --- | --- | --- |
 | `www.mailox.me/*` | `https://mailox.me{uri}` | Redirect | Permanent canonical redirect |
 | `mailox.me/healthz` | `127.0.0.1:8200` | `mailox-backend` | Backend liveness/readiness health probe |
+| `mailox.me/api/v1/mail/events` | `127.0.0.1:8200` | `mailox-backend` | SSE mail event stream (`flush_interval -1`) |
+| `mailox.me/api/v1/ai/*` | `127.0.0.1:8200` | `mailox-backend` | AI endpoints including SSE streaming (`flush_interval -1`) |
 | `mailox.me/api/v1/*` | `127.0.0.1:8200` | `mailox-backend` | All authenticated and public v1 API routes |
 | `mailox.me/*` (all other paths) | `127.0.0.1:3002` | `mailox-web` | Next.js App Router UI and static assets |
 
@@ -79,12 +81,20 @@ Application containers communicate over a dedicated rootless Podman bridge netwo
 - **Internal DNS**: Containers on `mailox-net` resolve each other by service/container name (for example, `mailox-postgres`, `mailox-backend`, `mailox-ai`).
 - **PostgreSQL `5432` is internal-only**: `mailox-postgres` binds port `5432` **only** inside `mailox-net`. Host port publishing (`-p 5432:5432` or `PublishPort=...:5432`) is strictly prohibited.
 - **Least-privilege attachment**:
-  - Attached to `mailox-net`: `mailox-postgres`, `mailox-db-migrate`, `mailox-backend`, `mailox-outbox-worker`, `mailox-ai`.
-  - Excluded from `mailox-postgres` access: `mailox-web` never connects to PostgreSQL and remains completely decoupled from the database tier.
+  - Attached to `mailox-net`: `mailox-postgres`, `mailox-db-migrate`, `mailox-backend`, `mailox-outbox-worker`, `mailox-mail-worker`, `mailox-ai`.
+  - Excluded from `mailox-postgres` and MongoDB access: `mailox-web` never connects to PostgreSQL or MongoDB and remains completely decoupled from the database tier.
+
+## 4. External MongoDB Host Access (Outside Podman)
+
+MongoDB (`mongod.service`) runs natively on the `alpha-home-01` host OS outside Podman (never as a Podman container or Docker Compose service):
+
+- **Strict bind addresses**: `mongod` binds exclusively to `127.0.0.1` and the internal Podman/private VCN gateway IP (`net.bindIp`), never `0.0.0.0` or a public IP.
+- **Container-to-host routing**: `mailox-backend`, `mailox-mail-worker`, and `mailox-db-migrate` receive `--add-host=host.containers.internal:host-gateway` so they reach MongoDB at `host.containers.internal:27017` without exposing port `27017` publicly.
+- **Firewalld isolation**: `firewalld` permits TCP `27017` solely from Podman bridge subnets and trusted host-internal CIDRs via rich rules.
 
 ---
 
-## 4. Related Documentation
+## 5. Related Documentation
 
 - [Architecture Overview](./overview.md)
 - [Server & OCI Resource Naming](./servers.md)

@@ -4,7 +4,7 @@ This document describes the production system topology of **Mailox** (`mailox.me
 
 ## 1. Mailox System Topology
 
-Mailox uses a **same-origin architecture** behind Caddy on `alpha-home-01`, separating the secret-free web frontend from the API, background worker, AI classifier, and internal-only PostgreSQL database.
+Mailox uses a **same-origin architecture** behind Caddy on `alpha-home-01`, separating the secret-free web frontend from the API, background workers (`mailox-outbox-worker` and `mailox-mail-worker`), AI classifier, internal-only PostgreSQL database, and external native OS MongoDB + GridFS service (`mongod.service` outside Podman).
 
 ```mermaid
 flowchart LR
@@ -16,21 +16,32 @@ flowchart LR
         Backend -->|"5432 (internal only)"| Postgres["mailox-postgres (Postgres 16 Alpine)"]
         Migrate["mailox-db-migrate"] -->|"advisory lock + SQL"| Postgres
         Outbox["mailox-outbox-worker"] -->|"5432 (internal only)"| Postgres
+        MailWorker["mailox-mail-worker"] -->|"5432 (internal only)"| Postgres
         Outbox -->|"private network"| AI["mailox-ai"]
         Backend -->|"private network"| AI
     end
+
+    subgraph HostOS["Host OS Outside Podman (alpha-home-01)"]
+        Mongo["mongod.service (MongoDB + GridFS)<br/>127.0.0.1 + Podman gateway :27017"]
+    end
+
+    Backend -->|"host.containers.internal:27017<br/>SCRAM-SHA-256"| Mongo
+    MailWorker -->|"host.containers.internal:27017<br/>SCRAM-SHA-256"| Mongo
+    Migrate -->|"migrate-mongo (host.containers.internal:27017)"| Mongo
 ```
 
 ### Service Responsibilities
 
 | Component | Bind / Network | Role | Secret Posture |
 | --- | --- | --- | --- |
-| **Caddy** | `0.0.0.0:80, 443` | TLS termination, HTTP->HTTPS and `www.mailox.me` -> `mailox.me` redirect, same-origin reverse proxy | TLS certs only |
+| **Caddy** | `0.0.0.0:80, 443` | TLS termination, HTTP->HTTPS and `www.mailox.me` -> `mailox.me` redirect, same-origin reverse proxy with `flush_interval -1` on SSE routes (`/api/v1/mail/events`, `/api/v1/ai/*`) | TLS certs only |
 | **`mailox-web`** | `127.0.0.1:3002` (container `3000`) | Next.js App Router web UI | **100% secret-free** (never receives DB, Vault, or signing secrets) |
 | **`mailox-backend`** | `127.0.0.1:8200` + `mailox-net` | Core REST API (`/healthz`, `/api/v1/*`), auth, ingestion, account state | RAM-injected runtime secrets from OCI Vault |
-| **`mailox-outbox-worker`** | `mailox-net` (no host port) | Asynchronous outbox processor for classification jobs, delivery, and retries | RAM-injected runtime secrets from OCI Vault |
-| **`mailox-postgres`** | `mailox-net:5432` (**never** host-published) | PostgreSQL 16 Alpine primary datastore | Password injected via `%t/mailox-pg` tmpfs (`ExecStartPre`/`ExecStartPost`) |
-| **`mailox-db-migrate`** | `mailox-net` (one-shot) | Advisory-locked forward-only SQL migrator (`0001..0003`) and idempotent `$argon2id$` owner seeder | RAM-injected DB credentials |
+| **`mailox-outbox-worker`** | `mailox-net` (no host port) | Asynchronous outbox processor for auth emails, delivery, and retries (`python -m app.auth.worker`) | RAM-injected runtime secrets from OCI Vault |
+| **`mailox-mail-worker`** | `mailox-net` (no host port) | Asynchronous Gmail sync, watch renewal, and AI triage worker (`python -m app.mail.worker`; idles when `GMAIL_SYNC_ENABLED=false`) | RAM-injected runtime secrets (`mail-worker.env`) from OCI Vault |
+| **`mailox-postgres`** | `mailox-net:5432` (**never** host-published) | PostgreSQL 16 Alpine auth/account datastore | Password injected via `%t/mailox-pg` tmpfs (`ExecStartPre`/`ExecStartPost`) |
+| **`mongod.service`** | Native host OS (`127.0.0.1` + Podman gateway `:27017`, outside Podman) | MongoDB + GridFS mail, threads, and attachment store (`mailox_mail`), gated by `GMAIL_SYNC_ENABLED` | SCRAM-SHA-256 credentials from `alpha-home-01-mailox-mongodb-password` |
+| **`mailox-db-migrate`** | `mailox-net` (one-shot) | Advisory-locked forward-only SQL migrator (`0001..0003`), idempotent `$argon2id$` owner seeder, and conditional `migrate-mongo` index initializer | RAM-injected DB credentials |
 | **`mailox-ai`** | Private / `mailox-net` | Python NLP spam filter and hierarchical email category classifier (`services/mailox-ai`) | No public exposure |
 
 > [!IMPORTANT]
@@ -46,7 +57,7 @@ All Mailox cloud infrastructure resides inside the `alpha` namespace on OCI, org
 
 | Hostname | Role | Status | Primary Workload |
 | --- | --- | --- | --- |
-| `alpha-home-01` | Primary Mailox application host | Active | Caddy, `mailox-web`, `mailox-backend`, `mailox-outbox-worker`, `mailox-postgres`, `mailox-db-migrate` |
+| `alpha-home-01` | Primary Mailox application host | Active | Caddy, `mailox-web`, `mailox-backend`, `mailox-outbox-worker`, `mailox-mail-worker`, `mailox-postgres`, `mailox-db-migrate`, external native OS `mongod.service` |
 | `alpha-infra-02` | Supporting infrastructure host | Active | Shared infrastructure / operational tooling |
 | `alpha-db-01` | Dedicated PostgreSQL host | Future | Isolated database host in `alpha-subnet-private-01` when DB scales out from `alpha-home-01` |
 

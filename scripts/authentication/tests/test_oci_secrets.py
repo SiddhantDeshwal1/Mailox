@@ -117,6 +117,9 @@ class ValidateSecretNamesTests(unittest.TestCase):
         self.assertEqual(
             validate_mod.main(["--manifest", str(MANIFEST_PATH), "--quiet"]), 0
         )
+        self.assertEqual(
+            validate_mod.main(["--config", str(MANIFEST_PATH), "--quiet"]), 0
+        )
 
     def test_valid_secret_names_and_resources(self) -> None:
         for name in (
@@ -124,6 +127,8 @@ class ValidateSecretNamesTests(unittest.TestCase):
             "alpha-home-01-mailox-jwt-secret",
             "alpha-home-01-mailox-redis-api-key",
             "alpha-home-01-mailox-mongodb-password",
+            "alpha-home-01-mailox-oauth-encryption-key",
+            "alpha-home-01-mailox-nvidia-api-key",
             "alpha-home-01-mailox-qdrant-api-key",
         ):
             self.assertEqual(
@@ -176,7 +181,14 @@ class ValidateSecretNamesTests(unittest.TestCase):
 
     def test_rejects_secret_names_in_web_allowed_keys(self) -> None:
         base_manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
-        for bad_key in ("JWT_SECRET", "POSTGRES_URL", "CUSTOM_API_KEY", "DB_PASSWORD"):
+        for bad_key in (
+            "JWT_SECRET",
+            "POSTGRES_URL",
+            "MONGODB_URL",
+            "GMAIL_OAUTH_ENCRYPTION_KEY",
+            "CUSTOM_API_KEY",
+            "DB_PASSWORD",
+        ):
             mutated = copy.deepcopy(base_manifest)
             mutated["web_allowed_keys"].append(bad_key)
             errs = validate_mod.validate_manifest_data(mutated)
@@ -193,6 +205,10 @@ class ValidateSecretNamesTests(unittest.TestCase):
         mutated2 = copy.deepcopy(base_manifest)
         mutated2["derived_urls"][0]["targets"].append("web")
         self.assertTrue(validate_mod.validate_manifest_data(mutated2))
+
+        mutated3 = copy.deepcopy(base_manifest)
+        mutated3["derived_urls"][1]["targets"].append("web")
+        self.assertTrue(validate_mod.validate_manifest_data(mutated3))
 
 
 class FetchOciSecretsTests(unittest.TestCase):
@@ -288,6 +304,7 @@ class FetchOciSecretsTests(unittest.TestCase):
                 "postgres.env",
                 "backend.env",
                 "worker.env",
+                "mail-worker.env",
                 "migrate.env",
                 "ai.env",
                 "web.env",
@@ -344,6 +361,20 @@ class FetchOciSecretsTests(unittest.TestCase):
             self.assertNotIn("JWT_SECRET", web_env)
             self.assertNotIn("POSTGRES_URL", web_env)
             self.assertNotIn("POSTGRES_PASSWORD", web_env)
+            self.assertNotIn("MONGODB_URL", web_env)
+            self.assertNotIn("MONGODB_PASSWORD", web_env)
+            self.assertNotIn("GMAIL_OAUTH_ENCRYPTION_KEY", web_env)
+            self.assertNotIn("NVIDIA_API_KEY", web_env)
+
+            # Conditional Gmail/NVIDIA secrets skipped cleanly when flags are false
+            self.assertNotIn("MONGODB_URL", backend_env)
+            self.assertNotIn("GMAIL_OAUTH_ENCRYPTION_KEY", backend_env)
+            self.assertNotIn("NVIDIA_API_KEY", backend_env)
+            self.assertNotIn("MONGODB_URL", migrate_env)
+            mail_worker_env = fetch_mod.parse_env_file(
+                write_dir / "mail-worker.env"
+            )
+            self.assertEqual(mail_worker_env, {})
 
             pinned = json.loads(pin_path.read_text(encoding="utf-8"))
             self.assertEqual(
@@ -584,6 +615,185 @@ class FetchOciSecretsTests(unittest.TestCase):
         self.assertEqual(proc_print.returncode, 0, msg=proc_print.stderr)
         self.assertIn("alpha-home-01-mailox postgres-password", proc_print.stdout)
         self.assertIn("alpha-home-01-mailox jwt-secret", proc_print.stdout)
+
+    def test_gmail_sync_and_nvidia_secrets_mail_worker_isolation_and_mongo_url(
+        self,
+    ) -> None:
+        valid_mongo_pass = "m0ng0@Pass:w/rd#1?%2&99"
+        valid_oauth_key = "0123456789abcdef0123456789abcdef_fernet_key"
+        valid_nvidia_key = "nvapi-valid-key-123456"
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_dir = root / "secrets"
+            base_env, vault_env = self._write_env_files(
+                root,
+                [
+                    "PORT=3000",
+                    "NODE_ENV=production",
+                    "GMAIL_SYNC_ENABLED=true",
+                    "NVIDIA_AI_ENABLED=true",
+                    "MONGODB_USER=mailox_mail_user",
+                    "MONGODB_HOST=host.containers.internal",
+                    "MONGODB_PORT=27017",
+                    "MONGODB_DB=mailox_mail",
+                    "MONGODB_AUTH_SOURCE=admin",
+                    "MONGODB_URL_PARAMS=tls=false",
+                ],
+            )
+            fake_client = FakeSecretsClient(
+                {
+                    "alpha-home-01-mailox-postgres-password": _make_bundle(
+                        self.VALID_PG_PASS
+                    ),
+                    "alpha-home-01-mailox-jwt-secret": _make_bundle(
+                        self.VALID_JWT
+                    ),
+                    "alpha-home-01-mailox-mongodb-password": _make_bundle(
+                        valid_mongo_pass
+                    ),
+                    "alpha-home-01-mailox-oauth-encryption-key": _make_bundle(
+                        valid_oauth_key
+                    ),
+                    "alpha-home-01-mailox-nvidia-api-key": _make_bundle(
+                        valid_nvidia_key
+                    ),
+                }
+            )
+
+            summary = fetch_mod.materialize_secrets(
+                manifest_path=MANIFEST_PATH,
+                base_env_path=base_env,
+                vault_env_path=vault_env,
+                write_dir=write_dir,
+                target="all",
+                allow_non_ram_for_test=True,
+                client_factory=lambda: fake_client,
+            )
+            self.assertIn(
+                "alpha-home-01-mailox-mongodb-password",
+                summary["fetched_secrets"],
+            )
+            self.assertIn(
+                "alpha-home-01-mailox-oauth-encryption-key",
+                summary["fetched_secrets"],
+            )
+            self.assertIn(
+                "alpha-home-01-mailox-nvidia-api-key",
+                summary["fetched_secrets"],
+            )
+
+            expected_mongo_url = (
+                "mongodb://mailox_mail_user:"
+                "m0ng0%40Pass%3Aw%2Frd%231%3F%252%2699"
+                "@host.containers.internal:27017/mailox_mail?tls=false&authSource=admin"
+            )
+
+            mail_worker_env = fetch_mod.parse_env_file(
+                write_dir / "mail-worker.env"
+            )
+            self.assertEqual(
+                set(mail_worker_env.keys()),
+                {
+                    "MONGODB_PASSWORD",
+                    "MONGODB_URL",
+                    "GMAIL_OAUTH_ENCRYPTION_KEY",
+                    "NVIDIA_API_KEY",
+                },
+            )
+            self.assertEqual(mail_worker_env["MONGODB_URL"], expected_mongo_url)
+            self.assertEqual(
+                mail_worker_env["GMAIL_OAUTH_ENCRYPTION_KEY"], valid_oauth_key
+            )
+            self.assertEqual(mail_worker_env["NVIDIA_API_KEY"], valid_nvidia_key)
+            # Isolation: mail-worker does not receive postgres or auth secrets directly
+            self.assertNotIn("POSTGRES_PASSWORD", mail_worker_env)
+            self.assertNotIn("POSTGRES_URL", mail_worker_env)
+            self.assertNotIn("JWT_SECRET", mail_worker_env)
+
+            backend_env = fetch_mod.parse_env_file(write_dir / "backend.env")
+            self.assertEqual(backend_env["MONGODB_URL"], expected_mongo_url)
+            self.assertEqual(
+                backend_env["GMAIL_OAUTH_ENCRYPTION_KEY"], valid_oauth_key
+            )
+            self.assertEqual(backend_env["NVIDIA_API_KEY"], valid_nvidia_key)
+
+            migrate_env = fetch_mod.parse_env_file(write_dir / "migrate.env")
+            self.assertEqual(migrate_env["MONGODB_URL"], expected_mongo_url)
+            self.assertNotIn("GMAIL_OAUTH_ENCRYPTION_KEY", migrate_env)
+            self.assertNotIn("NVIDIA_API_KEY", migrate_env)
+
+            web_env = fetch_mod.parse_env_file(write_dir / "web.env")
+            self.assertEqual(set(web_env.keys()), {"PORT", "NODE_ENV"})
+
+    def test_mail_worker_skips_oci_when_disabled_and_supports_srv_override(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            base_env, vault_env = self._write_env_files(
+                root,
+                [
+                    "PORT=3000",
+                    "GMAIL_SYNC_ENABLED=false",
+                    "NVIDIA_AI_ENABLED=false",
+                ],
+            )
+
+            def fail_if_called() -> Any:
+                raise AssertionError(
+                    "OCI client should not be called when mail-worker flags are false"
+                )
+
+            summary = fetch_mod.materialize_secrets(
+                manifest_path=MANIFEST_PATH,
+                base_env_path=base_env,
+                vault_env_path=vault_env,
+                write_dir=root / "out",
+                target="mail-worker",
+                allow_non_ram_for_test=True,
+                client_factory=fail_if_called,
+            )
+            self.assertEqual(summary["fetched_secrets"], [])
+            self.assertEqual(
+                fetch_mod.parse_env_file(root / "out" / "mail-worker.env"),
+                {},
+            )
+
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+        derived = fetch_mod.build_derived_urls(
+            manifest,
+            {
+                "GMAIL_SYNC_ENABLED": "true",
+                "MONGODB_USER": "atlas_user",
+                "MONGODB_DB": "mailox_mail",
+                "MONGODB_AUTH_SOURCE": "admin",
+                "MONGODB_URL_OVERRIDE": "mongodb+srv://cluster0.example.mongodb.net/mailox_mail?retryWrites=true",
+            },
+            {"MONGODB_PASSWORD": "s3cr3t@value!1234"},
+            ["mail-worker"],
+        )
+        self.assertEqual(
+            derived["MONGODB_URL"][0],
+            "mongodb+srv://atlas_user:s3cr3t%40value%211234@cluster0.example.mongodb.net/mailox_mail?retryWrites=true&authSource=admin",
+        )
+
+        with self.assertRaises(fetch_mod.SecretValidationError):
+            fetch_mod.build_derived_urls(
+                manifest,
+                {
+                    "GMAIL_SYNC_ENABLED": "true",
+                    "MONGODB_URL_OVERRIDE": "mongodb+srv://user:inlinepass@cluster0.example.mongodb.net/mailox_mail",
+                },
+                {"MONGODB_PASSWORD": "s3cr3t@value!1234"},
+                ["mail-worker"],
+            )
+
+    def test_fetch_parser_supports_config_alias(self) -> None:
+        parser = fetch_mod.build_parser()
+        args = parser.parse_args(["--config", str(MANIFEST_PATH), "--check-only"])
+        self.assertEqual(args.manifest, MANIFEST_PATH)
+        self.assertTrue(args.check_only)
 
 
 if __name__ == "__main__":

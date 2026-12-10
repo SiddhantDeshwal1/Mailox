@@ -1,0 +1,194 @@
+---
+- name: Add official MongoDB Yum repository
+  ansible.builtin.yum_repository:
+    name: "mongodb-org-{{ mongodb_major_version | default('8.0') }}"
+    description: "Official MongoDB {{ mongodb_major_version | default('8.0') }} Repository"
+    baseurl: "https://repo.mongodb.org/yum/redhat/{{ ansible_distribution_major_version }}/mongodb-org/{{ mongodb_major_version | default('8.0') }}/{{ ansible_architecture }}/"
+    gpgcheck: true
+    enabled: true
+    gpgkey: "https://pgp.mongodb.com/server-{{ mongodb_major_version | default('8.0') }}.asc"
+
+- name: Install MongoDB server and mongosh packages
+  ansible.builtin.dnf:
+    name:
+      - mongodb-org-server
+      - mongodb-mongosh
+    state: present
+
+- name: Lookup mailox user entry for Podman network inspection
+  ansible.builtin.getent:
+    database: passwd
+    key: "{{ mailox_user }}"
+
+- name: Inspect rootless Podman mailox-net gateway IP
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    HOME=/home/{{ mailox_user }}
+    XDG_RUNTIME_DIR=/run/user/{{ ansible_facts.getent_passwd[mailox_user][1] }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ ansible_facts.getent_passwd[mailox_user][1] }}/bus
+    podman network inspect mailox-net --format '{{ "{{" }}(index .Subnets 0).Gateway{{ "}}" }}'
+  register: mailox_net_gateway_cmd
+  failed_when: false
+  changed_when: false
+
+- name: Inspect rootless Podman mailox-net subnet CIDR
+  ansible.builtin.command: >
+    runuser -u {{ mailox_user }} -- env
+    HOME=/home/{{ mailox_user }}
+    XDG_RUNTIME_DIR=/run/user/{{ ansible_facts.getent_passwd[mailox_user][1] }}
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{{ ansible_facts.getent_passwd[mailox_user][1] }}/bus
+    podman network inspect mailox-net --format '{{ "{{" }}(index .Subnets 0).Subnet{{ "}}" }}'
+  register: mailox_net_subnet_cmd
+  failed_when: false
+  changed_when: false
+
+- name: Compute strict internal bindIp list for mongod
+  ansible.builtin.set_fact:
+    mongodb_effective_bind_ips: >-
+      {{
+        (
+          ['127.0.0.1']
+          + ([mailox_net_gateway_cmd.stdout | trim] if (mailox_net_gateway_cmd.rc == 0 and (mailox_net_gateway_cmd.stdout | trim | length) > 0) else [])
+          + ([mongodb_podman_gateway_ip | trim] if (mongodb_podman_gateway_ip | default('') | trim | length) > 0 else [])
+          + ([ansible_default_ipv4.address] if (
+              (mongodb_bind_private_vcn_ip | default(true) | bool)
+              and (ansible_default_ipv4.address is defined)
+              and (ansible_default_ipv4.address is match('^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)'))
+            ) else [])
+        ) | unique
+      }}
+
+- name: Refuse wildcard bind addresses on mongod
+  ansible.builtin.assert:
+    that:
+      - "'0.0.0.0' not in mongodb_effective_bind_ips"
+      - "'::' not in mongodb_effective_bind_ips"
+    fail_msg: "mongod bindIp must never include 0.0.0.0 or ::"
+
+- name: Ensure MongoDB data and log directories exist with strict ownership
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: mongod
+    group: mongod
+    mode: "{{ item.mode }}"
+  loop:
+    - { path: /var/lib/mongo, mode: "0750" }
+    - { path: /var/log/mongodb, mode: "0750" }
+
+- name: Deploy /etc/mongod.conf
+  ansible.builtin.template:
+    src: mongod.conf.j2
+    dest: /etc/mongod.conf
+    owner: root
+    group: mongod
+    mode: "0640"
+  notify: Restart mongod
+
+- name: Check whether firewalld is active
+  ansible.builtin.command: systemctl is-active firewalld
+  register: mongodb_firewalld_active
+  failed_when: false
+  changed_when: false
+
+- name: Compute trusted source CIDRs for MongoDB port 27017
+  ansible.builtin.set_fact:
+    mongodb_trusted_sources: >-
+      {{
+        (
+          (mongodb_trusted_cidrs | default(['10.88.0.0/16', '10.89.0.0/16']))
+          + ([mailox_net_subnet_cmd.stdout | trim] if (mailox_net_subnet_cmd.rc == 0 and (mailox_net_subnet_cmd.stdout | trim | length) > 0) else [])
+          + ([ansible_default_ipv4.address ~ '/32'] if (
+              (ansible_default_ipv4.address is defined)
+              and (ansible_default_ipv4.address is match('^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)'))
+            ) else [])
+        ) | unique
+      }}
+
+- name: Check existing firewalld rich rules for MongoDB port 27017
+  ansible.builtin.command: >-
+    firewall-cmd --query-rich-rule='rule family="ipv4" source address="{{ item }}" port protocol="tcp" port="{{ mongodb_port | default(27017) }}" accept'
+  loop: "{{ mongodb_trusted_sources }}"
+  register: mongodb_fw_checks
+  failed_when: false
+  changed_when: false
+  when: mongodb_firewalld_active.rc == 0
+
+- name: Restrict firewalld port 27017 strictly to Podman and trusted host CIDRs
+  ansible.builtin.command: >-
+    firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="{{ item.item }}" port protocol="tcp" port="{{ mongodb_port | default(27017) }}" accept'
+  loop: "{{ mongodb_fw_checks.results | default([]) }}"
+  register: mongodb_fw_updates
+  when:
+    - mongodb_firewalld_active.rc == 0
+    - item.rc | default(0) != 0
+
+- name: Reload firewalld when MongoDB rich rules changed
+  ansible.builtin.command: firewall-cmd --reload
+  when: mongodb_fw_updates is changed
+
+- name: Ensure mongod service is enabled and started
+  ansible.builtin.systemd:
+    name: mongod
+    enabled: true
+    state: started
+
+- name: Flush pending mongod restart handlers before user provisioning
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for mongod loopback port readiness
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{ mongodb_port | default(27017) }}"
+    timeout: 30
+
+- name: Resolve runtime MongoDB application password without logging
+  ansible.builtin.set_fact:
+    mongodb_bootstrap_password: "{{ vault_mongodb_password | default(lookup('env', 'MONGODB_PASSWORD'), true) }}"
+  no_log: true
+
+- name: Idempotently provision mailox MongoDB SCRAM-SHA-256 user
+  ansible.builtin.shell: |
+    set -euo pipefail
+    mongosh --quiet --host 127.0.0.1 --port "{{ mongodb_port | default(27017) }}" <<'JS'
+    const targetUser = process.env.MONGO_TARGET_USER;
+    const targetDb = process.env.MONGO_TARGET_DB;
+    const targetPw = process.env.MONGO_TARGET_PASSWORD;
+    const adminDb = db.getSiblingDB("admin");
+    let authed = false;
+    try {
+      authed = Boolean(adminDb.auth(targetUser, targetPw));
+    } catch (e) {
+      authed = false;
+    }
+    if (authed) {
+      print("UNCHANGED");
+    } else {
+      const existing = adminDb.getUser(targetUser);
+      if (existing) {
+        throw new Error("Existing MongoDB user authentication failed; rotate via admin credentials");
+      }
+      adminDb.createUser({
+        user: targetUser,
+        pwd: targetPw,
+        mechanisms: ["SCRAM-SHA-256"],
+        roles: [
+          { role: "readWrite", db: targetDb },
+          { role: "dbAdmin", db: targetDb }
+        ]
+      });
+      print("CREATED");
+    }
+    JS
+  args:
+    executable: /bin/bash
+  environment:
+    MONGO_TARGET_USER: "{{ mongodb_user | default('mailox') }}"
+    MONGO_TARGET_DB: "{{ mongodb_db | default('mailox_mail') }}"
+    MONGO_TARGET_PASSWORD: "{{ mongodb_bootstrap_password }}"
+  register: mongodb_user_provision
+  changed_when: "'CREATED' in mongodb_user_provision.stdout"
+  no_log: true
+  when:
+    - mongodb_provision_user | default(true) | bool
+    - (mongodb_bootstrap_password | string | length) > 0

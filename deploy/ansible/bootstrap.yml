@@ -9,3 +9,5 @@
     - podman
     - caddy
     - mailox
+    - role: mongodb
+      when: mongodb_host_install_enabled | bool

@@ -57,14 +57,15 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 | Condition | Behavior | Used For |
 |---|---|---|
 | `always` | Required on every fetch; missing or invalid value aborts startup/deploy | `alpha-home-01-mailox-postgres-password`, `alpha-home-01-mailox-jwt-secret` |
-| `when:` | Fetched only when the specified feature toggle equals the target value | `alpha-home-01-mailox-resend-api-key` (`when:RESEND_ENABLED=true`), `alpha-home-01-mailox-web-login-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`), `alpha-home-01-mailox-github-client-secret` (`when:GITHUB_OAUTH_ENABLED=true`), `alpha-home-01-mailox-hf-token` (`when:MAILOX_AI_ENABLED=true`) |
+| `when:` | Fetched only when the specified feature toggle equals the target value | `alpha-home-01-mailox-resend-api-key` (`when:RESEND_ENABLED=true`), `alpha-home-01-mailox-web-login-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`), `alpha-home-01-mailox-github-client-secret` (`when:GITHUB_OAUTH_ENABLED=true`), `alpha-home-01-mailox-hf-token` (`when:MAILOX_AI_ENABLED=true`), `alpha-home-01-mailox-mongodb-password` (`when:GMAIL_SYNC_ENABLED=true`), `alpha-home-01-mailox-oauth-encryption-key` (`when:GMAIL_SYNC_ENABLED=true`), `alpha-home-01-mailox-nvidia-api-key` (`when:NVIDIA_AI_ENABLED=true`) |
 | `when_nonempty:` | Fetched only when a paired non-secret environment variable is non-empty | `alpha-home-01-mailox-owner-password-hash` (`when_nonempty:OWNER_EMAIL`) |
 
-### Non-Secret Config & Deploy-Time `POSTGRES_URL` Construction
+### Non-Secret Config & Deploy-Time `POSTGRES_URL` / `MONGODB_URL` Construction
 
 - Database host (`default_host`: `mailox-postgres`), port (`default_port`: `5432`), database name (`default_db`: `mailox`), and application username (`default_user`: `mailox`) are defined as **non-secret** metadata in [../../deploy/config/oci-secrets.json](../../deploy/config/oci-secrets.json), never as Vault secrets.
-- During secret materialization, [../../scripts/authentication/fetch-oci-secrets.py](../../scripts/authentication/fetch-oci-secrets.py) fetches `alpha-home-01-mailox-postgres-password`, URL-encodes the password, and constructs `POSTGRES_URL` dynamically (`postgresql://<user>:<encoded_password>@<host>:<port>/<db>`).
-- Never store a full `POSTGRES_URL` as a duplicate secret in OCI Vault.
+- Similarly, external MongoDB non-secret metadata (`MONGODB_SCHEME=mongodb`, `MONGODB_HOST=host.containers.internal`, `MONGODB_PORT=27017`, `MONGODB_DB=mailox_mail`, `MONGODB_USER=mailox`, `MONGODB_AUTH_SOURCE=admin`, plus optional `MONGODB_URL_PARAMS` or non-secret `MONGODB_URL_OVERRIDE` for SRV hosts) comes from `/opt/mailox/env/prod.env` and manifest defaults.
+- During secret materialization, [../../scripts/authentication/fetch-oci-secrets.py](../../scripts/authentication/fetch-oci-secrets.py) fetches `alpha-home-01-mailox-postgres-password` (always) and `alpha-home-01-mailox-mongodb-password` (when `GMAIL_SYNC_ENABLED=true`), URL-encodes the passwords, and constructs `POSTGRES_URL` and `MONGODB_URL` dynamically. When `GMAIL_SYNC_ENABLED=false`, `MONGODB_URL` derivation is cleanly skipped.
+- Never store a full `POSTGRES_URL` or `MONGODB_URL` as a duplicate secret in OCI Vault.
 
 ### Encrypted Ansible Vault (`GOOGLE_CLIENT_ID`) vs. OCI Vault (`GOOGLE_CLIENT_SECRET`)
 
@@ -87,14 +88,15 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 
 | Target File | Consuming Unit / Job | Contents |
 |---|---|---|
-| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` and `GOOGLE_CLIENT_SECRET` (`alpha-home-01-mailox-web-login-client-secret`) / GitHub OAuth secret, paired with `GOOGLE_CLIENT_ID` from `/opt/mailox/env/prod.env` (powers `/login` Sign in / Sign up tabs and Google OAuth) |
-| `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP signup codes from `Mailox <no-reply@mailox.me>`; formatted welcome emails with product feature highlights from `Mailox <welcome-no-reply@mailox.me>`), outbox worker config |
-| `migrate.env` | `mailox-db` migration runner | `POSTGRES_URL`, conditional `OWNER_PASSWORD_HASH` |
+| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `MONGODB_PASSWORD`, `MONGODB_URL`, `GMAIL_OAUTH_ENCRYPTION_KEY`, and `NVIDIA_API_KEY`, paired with `GOOGLE_CLIENT_ID` and GCP Pub/Sub config from `/opt/mailox/env/prod.env` |
+| `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP signup codes and welcome emails), outbox worker config |
+| `mail-worker.env` | `mailox-mail-worker` | Conditional `MONGODB_PASSWORD`, `MONGODB_URL`, `GMAIL_OAUTH_ENCRYPTION_KEY`, and `NVIDIA_API_KEY` (empty file when `GMAIL_SYNC_ENABLED=false` and `NVIDIA_AI_ENABLED=false`) |
+| `migrate.env` | `mailox-db` migration runner | `POSTGRES_URL`, conditional `OWNER_PASSWORD_HASH`, conditional `MONGODB_PASSWORD` and `MONGODB_URL` |
 | `postgres.env` | PostgreSQL container | `POSTGRES_PASSWORD`, non-secret DB init variables |
 | `ai.env` | `mailox-ai` (when enabled) | Conditional `HF_TOKEN` |
 | `web.env` | `mailox-web` (`127.0.0.1:3002`) | **Zero secrets** (`web_allowed_keys` only: `PORT`, `HOSTNAME`, `NODE_ENV`, `PUBLIC_WEB_URL`, `BACKEND_INTERNAL_URL`, `DOMAIN`, `WEB_HOST_PORT`) |
 
-> **Security Boundary:** `mailox-web` must never mount or read `backend.env`, `worker.env`, `migrate.env`, or `postgres.env`.
+> **Security Boundary:** `mailox-web` must never mount or read `backend.env`, `worker.env`, `mail-worker.env`, `migrate.env`, or `postgres.env`.
 
 ---
 

@@ -6,7 +6,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-mailox}
       POSTGRES_USER: ${POSTGRES_USER:-mailox}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}
     volumes:
       - mailox-postgres-data:/var/lib/postgresql/data
     healthcheck:
@@ -32,15 +32,23 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-mailox}
       POSTGRES_USER: ${POSTGRES_USER:-mailox}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:-mailox-local-dev}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      GMAIL_SYNC_ENABLED: ${GMAIL_SYNC_ENABLED:-false}
+      MONGODB_URL: ${MONGODB_URL:-}
+      MONGODB_DB: ${MONGODB_DB:-mailox_mail}
       OWNER_EMAIL: ${OWNER_EMAIL:-owner@mailox.me}
       OWNER_PASSWORD_HASH: ${OWNER_PASSWORD_HASH:-}
       OWNER_DISPLAY_NAME: ${OWNER_DISPLAY_NAME:-Mailox Owner}
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >
         python /app/main.py migrate &&
+        if [ "$${GMAIL_SYNC_ENABLED:-false}" = "true" ]; then
+          python /app/main.py migrate-mongo;
+        fi &&
         if [ -n "$$OWNER_PASSWORD_HASH" ]; then
           python /app/main.py seed-owner;
         fi
@@ -67,10 +75,10 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-mailox}
       POSTGRES_USER: ${POSTGRES_USER:-mailox}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:-mailox-local-dev}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
       APP_ENV: ${APP_ENV:-development}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me-in-production}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET or use scripts/deployment/run-local-stack.sh}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:3002}
@@ -83,6 +91,17 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       GITHUB_OAUTH_ENABLED: ${GITHUB_OAUTH_ENABLED:-false}
+      GMAIL_SYNC_ENABLED: ${GMAIL_SYNC_ENABLED:-false}
+      MONGODB_URL: ${MONGODB_URL:-}
+      MONGODB_DB: ${MONGODB_DB:-mailox_mail}
+      GMAIL_OAUTH_ENCRYPTION_KEY: ${GMAIL_OAUTH_ENCRYPTION_KEY:-}
+      GOOGLE_PUBSUB_TOPIC: ${GOOGLE_PUBSUB_TOPIC:-}
+      GOOGLE_PUBSUB_PUSH_AUDIENCE: ${GOOGLE_PUBSUB_PUSH_AUDIENCE:-}
+      GOOGLE_PUBSUB_PUSH_SA_EMAIL: ${GOOGLE_PUBSUB_PUSH_SA_EMAIL:-}
+      NVIDIA_AI_ENABLED: ${NVIDIA_AI_ENABLED:-false}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
     healthcheck:
       test:
         [
@@ -111,16 +130,54 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-mailox}
       POSTGRES_USER: ${POSTGRES_USER:-mailox}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-mailox-local-dev}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:-mailox-local-dev}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
       APP_ENV: ${APP_ENV:-development}
-      JWT_SECRET: ${JWT_SECRET:-local-dev-jwt-secret-change-me-in-production}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET or use scripts/deployment/run-local-stack.sh}
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:3002}
       RESEND_ENABLED: ${RESEND_ENABLED:-false}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-Mailox <no-reply@mailox.me>}
       RESEND_WELCOME_FROM_EMAIL: ${RESEND_WELCOME_FROM_EMAIL:-Mailox <welcome-no-reply@mailox.me>}
+    networks:
+      - mailox-network
+
+  mailox-mail-worker:
+    image: ghcr.io/siddhantdeshwal1/mailox-backend:${MAILOX_IMAGE_TAG:-local}
+    container_name: mailox-mail-worker
+    profiles: ["mail"]
+    restart: unless-stopped
+    depends_on:
+      mailox-postgres:
+        condition: service_healthy
+      mailox-db-migrate:
+        condition: service_completed_successfully
+    command: ["python", "-m", "app.mail.worker"]
+    extra_hosts:
+      - "host.containers.internal:host-gateway"
+    environment:
+      POSTGRES_HOST: mailox-postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-mailox}
+      POSTGRES_USER: ${POSTGRES_USER:-mailox}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-mailox}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD or use scripts/deployment/run-local-stack.sh}@mailox-postgres:5432/${POSTGRES_DB:-mailox}
+      APP_ENV: ${APP_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET or use scripts/deployment/run-local-stack.sh}
+      PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:3002}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GMAIL_SYNC_ENABLED: ${GMAIL_SYNC_ENABLED:-false}
+      MONGODB_URL: ${MONGODB_URL:-}
+      MONGODB_DB: ${MONGODB_DB:-mailox_mail}
+      GMAIL_OAUTH_ENCRYPTION_KEY: ${GMAIL_OAUTH_ENCRYPTION_KEY:-}
+      GOOGLE_PUBSUB_TOPIC: ${GOOGLE_PUBSUB_TOPIC:-}
+      GOOGLE_PUBSUB_PUSH_AUDIENCE: ${GOOGLE_PUBSUB_PUSH_AUDIENCE:-}
+      GOOGLE_PUBSUB_PUSH_SA_EMAIL: ${GOOGLE_PUBSUB_PUSH_SA_EMAIL:-}
+      NVIDIA_AI_ENABLED: ${NVIDIA_AI_ENABLED:-false}
+      NVIDIA_API_KEY: ${NVIDIA_API_KEY:-}
     networks:
       - mailox-network
 

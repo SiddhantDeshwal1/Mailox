@@ -43,7 +43,7 @@ DISALLOWED_OR_GENERIC_DB_HINT_RE = re.compile(
 )
 
 ALLOWED_TARGETS = frozenset(
-    {"postgres", "backend", "worker", "migrate", "ai", "web"}
+    {"postgres", "backend", "worker", "mail-worker", "migrate", "ai", "web"}
 )
 ALLOWED_VALIDATORS = frozenset({"argon2id"})
 REQUIRED_WHEN_RE = re.compile(r"^when:[A-Za-z_][A-Za-z0-9_]*=[^=\s]+$")
@@ -53,7 +53,8 @@ REQUIRED_WHEN_NONEMPTY_RE = re.compile(
 
 WEB_FORBIDDEN_KEY_PATTERN = re.compile(
     r"(?:PASSWORD|PASSWD|_PASS$|SECRET|TOKEN|API_KEY|PRIVATE_KEY|CLIENT_SECRET|"
-    r"AUTH_KEY|SIGNING_KEY|DATABASE_URL|POSTGRES_URL|DSN|CREDENTIAL|PASSWORD_HASH)",
+    r"AUTH_KEY|SIGNING_KEY|ENCRYPTION_KEY|DATABASE_URL|POSTGRES_URL|MONGODB_URL|"
+    r"DSN|CREDENTIAL|PASSWORD_HASH)",
     re.IGNORECASE,
 )
 
@@ -362,6 +363,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--manifest",
+        "--config",
+        dest="manifest",
         type=Path,
         default=None,
         help="Path to oci-secrets.json manifest (default: deploy/config/oci-secrets.json)",

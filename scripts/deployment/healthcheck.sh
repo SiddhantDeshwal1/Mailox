@@ -237,12 +237,14 @@ if [[ "$RUN_PROBE" == "1" ]]; then
 fi
 
 if [[ "$MODE" == "live" && "$SKIP_WORKER" != "1" && "$SKIP_WORKER" != "true" ]]; then
-    worker_running="$(podman container inspect --format '{{.State.Running}}' mailox-outbox-worker 2>/dev/null || echo "false")"
-    if [[ "$worker_running" != "true" ]]; then
-        echo "[healthcheck:live] FAIL mailox-outbox-worker is not running (State.Running=${worker_running})" >&2
-        exit 1
-    fi
-    echo "[healthcheck:live] PASS mailox-outbox-worker running"
+    for worker_name in mailox-outbox-worker mailox-mail-worker; do
+        worker_running="$(podman container inspect --format '{{.State.Running}}' "$worker_name" 2>/dev/null || echo "false")"
+        if [[ "$worker_running" != "true" ]]; then
+            echo "[healthcheck:live] FAIL ${worker_name} is not running (State.Running=${worker_running})" >&2
+            exit 1
+        fi
+        echo "[healthcheck:live] PASS ${worker_name} running"
+    done
 fi
 
 if [[ "$MODE" == "live" && "$SKIP_PUBLIC" != "1" && "$SKIP_PUBLIC" != "true" ]]; then
