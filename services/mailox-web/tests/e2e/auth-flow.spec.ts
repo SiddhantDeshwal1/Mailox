@@ -844,4 +844,68 @@ test.describe("mailox-web hybrid authentication and inbox flow", () => {
     await page.getByRole("button", { name: /verify & open inbox/i }).click();
     await expect(page).toHaveURL(/\/settings$/);
   });
+
+  test("public legal pages (/privacy, /terms, /legal), home footer links, sitemap.xml, and robots.txt are accessible without login", async ({
+    page,
+    request,
+  }) => {
+    await page.goto("/");
+
+    const footerNav = page.getByRole("navigation", {
+      name: "Footer navigation",
+    });
+    await expect(
+      footerNav.getByRole("link", { name: "Privacy Policy" })
+    ).toHaveAttribute("href", "/privacy");
+    await expect(
+      footerNav.getByRole("link", { name: "Terms of Service" })
+    ).toHaveAttribute("href", "/terms");
+    await expect(
+      footerNav.getByRole("link", { name: "Legal Index" })
+    ).toHaveAttribute("href", "/legal");
+
+    await footerNav.getByRole("link", { name: "Privacy Policy" }).click();
+    await expect(page).toHaveURL(/\/privacy$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Privacy Policy" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Privacy Policy section index" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", {
+        level: 2,
+        name: /3\. Google Sign-In & API Data Usage/i,
+      })
+    ).toBeVisible();
+
+    await page.getByRole("link", { name: "Read Terms of Service" }).click();
+    await expect(page).toHaveURL(/\/terms$/);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Terms of Service" })
+    ).toBeVisible();
+    await expect(
+      page.getByRole("navigation", { name: "Terms of Service section index" })
+    ).toBeVisible();
+
+    await page.goto("/legal");
+    await expect(
+      page.getByRole("heading", {
+        level: 1,
+        name: /Mailox Legal & Policy Index/i,
+      })
+    ).toBeVisible();
+
+    const sitemapResp = await request.get("/sitemap.xml");
+    expect(sitemapResp.status()).toBe(200);
+    const sitemapText = await sitemapResp.text();
+    expect(sitemapText).toContain("https://mailox.me/privacy");
+    expect(sitemapText).toContain("https://mailox.me/terms");
+    expect(sitemapText).toContain("https://mailox.me/legal");
+
+    const robotsResp = await request.get("/robots.txt");
+    expect(robotsResp.status()).toBe(200);
+    const robotsText = await robotsResp.text();
+    expect(robotsText).toContain("Sitemap: https://mailox.me/sitemap.xml");
+  });
 });

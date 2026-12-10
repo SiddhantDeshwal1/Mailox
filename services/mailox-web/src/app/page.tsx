@@ -1,8 +1,16 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { CategoryBadge } from "@/components/CategoryBadge";
 import { PreviewBadge } from "@/components/PreviewBadge";
+import { PublicFooter } from "@/components/PublicFooter";
+
+export const metadata: Metadata = {
+  alternates: {
+    canonical: "/",
+  },
+};
 
 interface ClassificationSample {
   id: string;
@@ -309,37 +317,7 @@ export default function HomePage() {
         </section>
       </main>
 
-      <footer className="border-hairline bg-paper border-t py-6">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-4 px-4 sm:flex-row sm:items-center sm:px-6 lg:px-8">
-          <div className="flex flex-wrap items-center gap-3">
-            <BrandLogo size="sm" />
-            <span className="text-ink-muted text-xs">
-              Automated email triage
-            </span>
-          </div>
-
-          <div className="text-ink-secondary flex items-center gap-6 text-xs font-medium">
-            <Link
-              href="/signup"
-              className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            >
-              Create account
-            </Link>
-            <Link
-              href="/login"
-              className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            >
-              Sign in
-            </Link>
-            <Link
-              href="/inbox"
-              className="hover:text-ink rounded-md py-1 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
-            >
-              Inbox
-            </Link>
-          </div>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   );
 }

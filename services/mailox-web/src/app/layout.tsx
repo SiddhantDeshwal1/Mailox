@@ -21,6 +21,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://mailox.me"),
   title: "Mailox — Intelligent Email Workspace",
   description:
     "Automated AI email classification that filters spam and sorts messages into hierarchical categories with zero manual rules.",

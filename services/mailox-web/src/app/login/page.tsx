@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
+import { PublicFooter } from "@/components/PublicFooter";
 import { LoginForm } from "@/features/auth/LoginForm";
 import { AuthGuard } from "@/providers/AuthGuard";
 
@@ -104,9 +105,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           </div>
         </main>
 
-        <footer className="border-hairline text-ink-muted border-t py-4 text-center text-xs">
-          Mailox workspace · Same-origin session
-        </footer>
+        <PublicFooter compact />
       </div>
     </AuthGuard>
   );

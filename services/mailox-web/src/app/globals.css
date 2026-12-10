@@ -25,6 +25,7 @@
   html {
     background-color: #f7f4ee;
     color: #1f1b16;
+    scroll-behavior: smooth;
   }
 
   ::selection {
@@ -49,6 +50,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   .animate-enter {
     animation: none;
   }
