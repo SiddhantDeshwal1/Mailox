@@ -75,6 +75,7 @@ services:
       PUBLIC_WEB_URL: ${PUBLIC_WEB_URL:-http://127.0.0.1:3002}
       PUBLIC_API_URL: ${PUBLIC_API_URL:-http://127.0.0.1:3002}
       RESEND_ENABLED: ${RESEND_ENABLED:-false}
+      LOGIN_OTP_REQUIRED: ${LOGIN_OTP_REQUIRED:-true}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
       RESEND_FROM_EMAIL: ${RESEND_FROM_EMAIL:-Mailox <no-reply@mailox.me>}
       RESEND_WELCOME_FROM_EMAIL: ${RESEND_WELCOME_FROM_EMAIL:-Mailox <welcome-no-reply@mailox.me>}

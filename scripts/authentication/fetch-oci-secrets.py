@@ -329,7 +329,7 @@ def fetch_secret_bundle_with_retry(
         "vault_id": vault_id,
     }
     if version_number is not None:
-        kwargs["secret_version_number"] = int(version_number)
+        kwargs["version_number"] = int(version_number)
     else:
         kwargs["stage"] = "CURRENT"
 

@@ -83,6 +83,20 @@ class FakeSecretsClient:
         self.calls: List[Dict[str, Any]] = []
 
     def get_secret_bundle_by_name(self, **kwargs: Any) -> SimpleNamespace:
+        allowed_kwargs = {
+            "secret_name",
+            "vault_id",
+            "allow_control_chars",
+            "enable_strict_url_encoding",
+            "retry_strategy",
+            "opc_request_id",
+            "version_number",
+            "secret_version_name",
+            "stage",
+        }
+        unknown = sorted(set(kwargs.keys()) - allowed_kwargs)
+        if unknown:
+            raise ValueError(f"get_secret_bundle_by_name got unknown kwargs: {unknown}")
         self.calls.append(dict(kwargs))
         name = kwargs["secret_name"]
         pending_failures = self.failures_before_success.get(name, [])
@@ -373,13 +387,13 @@ class FetchOciSecretsTests(unittest.TestCase):
             by_name = {c["secret_name"]: c for c in fake_client.calls}
             self.assertEqual(
                 by_name["alpha-home-01-mailox-postgres-password"][
-                    "secret_version_number"
+                    "version_number"
                 ],
                 7,
             )
             self.assertEqual(
                 by_name["alpha-home-01-mailox-jwt-secret"][
-                    "secret_version_number"
+                    "version_number"
                 ],
                 9,
             )
