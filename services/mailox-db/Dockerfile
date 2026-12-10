@@ -9,7 +9,7 @@ WORKDIR /app
 RUN groupadd --system --gid 10001 mailox \
     && useradd --system --uid 10001 --gid mailox --home-dir /app --shell /usr/sbin/nologin mailox
 
-COPY pyproject.toml README.md main.py ./
+COPY pyproject.toml README.md main.py mongo_indexes.py ./
 COPY migrations/ ./migrations/
 
 RUN pip install --no-cache-dir . \

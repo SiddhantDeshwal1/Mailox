@@ -207,6 +207,7 @@ class MigrationFilesTests(unittest.TestCase):
                 "0002_signup_otp_oauth_outbox.sql",
                 "0003_outbox_leases_reconciliation.sql",
                 "0004_login_otp_challenges.sql",
+                "0005_oauth_state_mailbox_connect.sql",
             ],
         )
         for migration in migrations:
@@ -292,6 +293,18 @@ class MigrationFilesTests(unittest.TestCase):
         ):
             self.assertIn(required, m4)
 
+        m5 = sql_by_name["0005_oauth_state_mailbox_connect.sql"]
+        for required in (
+            "ADD COLUMN IF NOT EXISTS mailbox_account_id UUID NULL",
+            "DROP CONSTRAINT IF EXISTS oauth_states_intent_check",
+            "DROP CONSTRAINT IF EXISTS oauth_states_intent_user_check",
+            "pg_constraint",
+            "intent IN ('authenticate', 'link', 'connect_mailbox')",
+            "(intent IN ('link', 'connect_mailbox') AND user_id IS NOT NULL)",
+            "(intent = 'authenticate' AND user_id IS NULL)",
+        ):
+            self.assertIn(required, m5)
+
 
 class MigrationRunnerTests(unittest.TestCase):
     """Test migrate advisory locking, ordering, idempotency, and tamper detection."""
@@ -307,11 +320,12 @@ class MigrationRunnerTests(unittest.TestCase):
                 "0002_signup_otp_oauth_outbox.sql",
                 "0003_outbox_leases_reconciliation.sql",
                 "0004_login_otp_challenges.sql",
+                "0005_oauth_state_mailbox_connect.sql",
             ],
         )
         self.assertEqual(conn.locks_acquired, [742910482])
         self.assertEqual(conn.locks_released, [742910482])
-        self.assertEqual(len(conn.schema_migrations), 4)
+        self.assertEqual(len(conn.schema_migrations), 5)
 
         # Second run should skip all migrations cleanly.
         applied_second = mailox_db.apply_migrations(conn, MIGRATIONS_DIR)

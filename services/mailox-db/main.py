@@ -15,6 +15,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from mongo_indexes import (
+    connect_mongo_with_retries,
+    ensure_mongo_indexes,
+    get_mongodb_config,
+)
+
 ADVISORY_LOCK_ID = 742910482
 DEFAULT_MIGRATIONS_DIR = Path(__file__).resolve().parent / "migrations"
 DEFAULT_MIGRATE_RETRIES = 10
@@ -350,11 +356,32 @@ def seed_owner(
             raise
 
 
+def apply_mongo_indexes_from_env(
+    env: Mapping[str, str],
+    retries: int,
+    delay_seconds: float,
+    mongo_client_fn: Callable[[str], Any] | None = None,
+) -> dict[str, list[str]]:
+    """Connect to external MongoDB and idempotently ensure all mail indexes."""
+    mongo_uri, mongo_db = get_mongodb_config(env)
+    client = connect_mongo_with_retries(
+        uri=mongo_uri,
+        retries=retries,
+        delay_seconds=delay_seconds,
+        client_fn=mongo_client_fn,
+    )
+    try:
+        return ensure_mongo_indexes(client[mongo_db])
+    finally:
+        with suppress(Exception):
+            client.close()
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Create the CLI argument parser."""
     parser = argparse.ArgumentParser(
         prog="mailox-db",
-        description="Mailox PostgreSQL schema migration and owner seeding CLI.",
+        description="Mailox PostgreSQL schema migration, MongoDB index, and owner seeding CLI.",
     )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
@@ -368,6 +395,17 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path(os.environ.get("MIGRATIONS_DIR", str(DEFAULT_MIGRATIONS_DIR))),
         help="Directory containing ordered .sql migration files.",
     )
+    migrate_parser.add_argument(
+        "--with-mongo",
+        action="store_true",
+        default=False,
+        help="Also ensure external MongoDB mail indexes after PostgreSQL migrations.",
+    )
+
+    subparsers.add_parser(
+        "migrate-mongo",
+        help="Idempotently ensure external MongoDB mail indexes exist.",
+    )
 
     subparsers.add_parser(
         "seed-owner",
@@ -380,6 +418,7 @@ def main(
     argv: Sequence[str] | None = None,
     env: Mapping[str, str] | None = None,
     connect_fn: Callable[[str], Any] | None = None,
+    mongo_client_fn: Callable[[str], Any] | None = None,
 ) -> int:
     """CLI entrypoint."""
     logging.basicConfig(
@@ -389,6 +428,16 @@ def main(
     parser = build_parser()
     args = parser.parse_args(list(argv) if argv is not None else None)
     source_env = os.environ if env is None else env
+    retries, delay_seconds = parse_retry_config(source_env)
+
+    if args.command == "migrate-mongo":
+        apply_mongo_indexes_from_env(
+            env=source_env,
+            retries=retries,
+            delay_seconds=delay_seconds,
+            mongo_client_fn=mongo_client_fn,
+        )
+        return 0
 
     if args.command == "seed-owner":
         # Validate owner inputs before opening a database connection so invalid
@@ -398,9 +447,10 @@ def main(
             password_hash=source_env.get("OWNER_PASSWORD_HASH"),
             display_name=source_env.get("OWNER_DISPLAY_NAME"),
         )
+    elif args.command == "migrate" and args.with_mongo:
+        get_mongodb_config(source_env)
 
     dsn = get_database_url(source_env)
-    retries, delay_seconds = parse_retry_config(source_env)
     conn = connect_with_retries(
         dsn=dsn,
         retries=retries,
@@ -411,6 +461,13 @@ def main(
         if args.command == "migrate":
             applied = apply_migrations(conn, migrations_dir=args.migrations_dir)
             logger.info("Migrations complete (%d newly applied)", len(applied))
+            if args.with_mongo:
+                apply_mongo_indexes_from_env(
+                    env=source_env,
+                    retries=retries,
+                    delay_seconds=delay_seconds,
+                    mongo_client_fn=mongo_client_fn,
+                )
             return 0
 
         if args.command == "seed-owner":
