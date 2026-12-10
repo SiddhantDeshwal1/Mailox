@@ -548,6 +548,8 @@ def get_capabilities(
         "google_oauth_enabled": settings.google_oauth_enabled,
         "github_oauth_enabled": settings.github_oauth_enabled,
         "login_otp_required": settings.requires_login_otp,
+        "gmail_connect_enabled": settings.is_gmail_connect_enabled,
+        "ai_enabled": settings.is_nvidia_ai_enabled,
     }
 
 

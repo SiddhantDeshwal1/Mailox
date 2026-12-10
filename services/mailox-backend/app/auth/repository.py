@@ -1404,6 +1404,7 @@ def create_oauth_state(
     browser_binding_hash: str,
     redirect_to: str | None,
     ttl_seconds: int,
+    mailbox_account_id: str | None = None,
 ) -> str:
     """Persist an OAuth authorization state with PKCE verifier and browser binding hash."""
     state_id = str(uuid.uuid4())
@@ -1412,12 +1413,12 @@ def create_oauth_state(
             """
                 INSERT INTO oauth_states (
                     id, state_hash, provider, intent, user_id,
-                    code_verifier, nonce, browser_binding_hash,
+                    mailbox_account_id, code_verifier, nonce, browser_binding_hash,
                     redirect_to, expires_at
                 )
                 VALUES (
                     %s, %s, %s, %s, %s,
-                    %s, %s, %s,
+                    %s, %s, %s, %s,
                     %s, NOW() + make_interval(secs => %s)
                 )
                 """,
@@ -1427,6 +1428,7 @@ def create_oauth_state(
                 provider,
                 intent,
                 user_id,
+                mailbox_account_id,
                 code_verifier,
                 nonce,
                 browser_binding_hash,
@@ -1460,6 +1462,7 @@ def consume_oauth_state(
                     provider,
                     intent,
                     user_id::text,
+                    mailbox_account_id::text,
                     code_verifier,
                     nonce,
                     browser_binding_hash,

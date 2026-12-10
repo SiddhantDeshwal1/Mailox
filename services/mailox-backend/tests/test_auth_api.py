@@ -144,7 +144,10 @@ class AuthApiTests(unittest.TestCase):
     def test_healthz_and_capabilities(self) -> None:
         resp = self.client.get("/healthz")
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp.json(), {"status": "ok", "database": "ok"})
+        self.assertEqual(
+            resp.json(),
+            {"status": "ok", "database": "ok", "mail_store": "disabled"},
+        )
 
         self.pool.healthy = False
         degraded = self.client.get("/healthz")
@@ -160,6 +163,8 @@ class AuthApiTests(unittest.TestCase):
                 "google_oauth_enabled": True,
                 "github_oauth_enabled": True,
                 "login_otp_required": True,
+                "gmail_connect_enabled": False,
+                "ai_enabled": False,
             },
         )
 
@@ -178,6 +183,8 @@ class AuthApiTests(unittest.TestCase):
                 "google_oauth_enabled": True,
                 "github_oauth_enabled": True,
                 "login_otp_required": False,
+                "gmail_connect_enabled": False,
+                "ai_enabled": False,
             },
         )
 

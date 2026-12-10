@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -9,6 +12,8 @@ from functools import lru_cache
 REFRESH_COOKIE_NAME = "mailox_refresh"
 OAUTH_STATE_COOKIE_NAME = "mailox_oauth_state"
 AUTH_COOKIE_PATH = "/api/v1/auth"
+MAIL_OAUTH_STATE_COOKIE_NAME = "mailox_mail_oauth_state"
+MAIL_OAUTH_COOKIE_PATH = "/api/v1/mail/accounts/google"
 DEFAULT_RESEND_FROM_EMAIL = "Mailox <no-reply@mailox.me>"
 DEFAULT_RESEND_WELCOME_FROM_EMAIL = "Mailox <welcome-no-reply@mailox.me>"
 
@@ -62,6 +67,65 @@ def is_placeholder_secret(value: str | None) -> bool:
     return any(marker in lowered for marker in _PLACEHOLDER_MARKERS)
 
 
+def _decode_32_byte_key(raw: str) -> bytes | None:
+    cleaned = raw.strip()
+    if not cleaned:
+        return None
+    if len(cleaned) == 64:
+        try:
+            decoded_hex = bytes.fromhex(cleaned)
+            if len(decoded_hex) == 32:
+                return decoded_hex
+        except ValueError:
+            pass
+    padded = cleaned + "=" * (-len(cleaned) % 4)
+    for decoder in (base64.urlsafe_b64decode, base64.b64decode):
+        try:
+            decoded = decoder(padded.encode("ascii"))
+            if len(decoded) == 32:
+                return decoded
+        except (ValueError, binascii.Error):
+            continue
+    return None
+
+
+def _is_valid_32_byte_keyring(raw_key: str) -> bool:
+    if is_placeholder_secret(raw_key):
+        return False
+    stripped = raw_key.strip()
+    if stripped.startswith("{"):
+        try:
+            parsed = json.loads(stripped)
+        except ValueError:
+            return False
+        if not isinstance(parsed, dict) or not parsed:
+            return False
+        for ver_key, val in parsed.items():
+            ver_str = str(ver_key).strip()
+            if ver_str.lower().startswith("v"):
+                ver_str = ver_str[1:]
+            if not ver_str.isdigit() or int(ver_str) < 1:
+                return False
+            if (
+                not isinstance(val, str)
+                or is_placeholder_secret(val)
+                or _decode_32_byte_key(val) is None
+            ):
+                return False
+        return True
+
+    if ":" in stripped:
+        ver_part, key_part = stripped.split(":", 1)
+        ver_clean = ver_part.strip()
+        if ver_clean.lower().startswith("v"):
+            ver_clean = ver_clean[1:]
+        if not ver_clean.isdigit() or int(ver_clean) < 1:
+            return False
+        return not is_placeholder_secret(key_part) and _decode_32_byte_key(key_part) is not None
+
+    return _decode_32_byte_key(stripped) is not None
+
+
 @dataclass(frozen=True, slots=True)
 class Settings:
     """Immutable application settings loaded from environment variables."""
@@ -92,6 +156,8 @@ class Settings:
     refresh_cookie_name: str = REFRESH_COOKIE_NAME
     oauth_state_cookie_name: str = OAUTH_STATE_COOKIE_NAME
     cookie_path: str = AUTH_COOKIE_PATH
+    mail_oauth_state_cookie_name: str = MAIL_OAUTH_STATE_COOKIE_NAME
+    mail_oauth_cookie_path: str = MAIL_OAUTH_COOKIE_PATH
 
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
@@ -131,6 +197,28 @@ class Settings:
     outbox_backoff_base_seconds: int = 30
     outbox_backoff_max_seconds: int = 3600
 
+    gmail_sync_enabled: bool = False
+    gmail_oauth_encryption_key: str = ""
+    mongodb_url: str = ""
+    mongodb_db_name: str = "mailox_mail"
+    google_mail_redirect_uri: str = ""
+    google_pubsub_topic: str = ""
+    google_pubsub_push_audience: str = ""
+    google_pubsub_push_sa_email: str = ""
+    gmail_watch_label_ids: tuple[str, ...] = ("INBOX",)
+    gmail_watch_renew_hours: int = 24
+    gmail_reconcile_minutes: int = 30
+    initial_sync_window_days: int = 90
+    mail_worker_poll_seconds: int = 3
+    mail_worker_lease_seconds: int = 120
+    attachment_max_bytes: int = 25 * 1024 * 1024
+    attachment_scan_mode: str = "disabled"
+
+    nvidia_ai_enabled: bool = False
+    nvidia_api_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_api_key: str = ""
+    nvidia_model: str = ""
+
     @property
     def is_production(self) -> bool:
         """Return True when running in a production environment."""
@@ -146,6 +234,26 @@ class Settings:
         """Return True when login OTP verification should be enforced."""
         return bool(self.login_otp_required and self.resend_enabled)
 
+    @property
+    def is_gmail_connect_enabled(self) -> bool:
+        """Return True when Gmail mailbox OAuth connect and Mongo store are configured."""
+        return bool(
+            self.gmail_sync_enabled
+            and self.google_oauth_enabled
+            and bool(self.google_client_id)
+            and bool(self.google_client_secret)
+            and bool(self.mongodb_url)
+        )
+
+    @property
+    def is_nvidia_ai_enabled(self) -> bool:
+        """Return True when NVIDIA AI assistant features are enabled and configured."""
+        return bool(
+            self.nvidia_ai_enabled
+            and bool(self.nvidia_api_key.strip())
+            and bool(self.nvidia_model.strip())
+        )
+
     def get_oauth_redirect_uri(self, provider: str, *, intent: str = "authenticate") -> str:
         """Resolve the callback URI for the requested OAuth provider and intent."""
         base_api = self.public_api_url.rstrip("/")
@@ -154,6 +262,11 @@ class Settings:
                 return (
                     self.google_link_redirect_uri
                     or f"{base_api}/api/v1/auth/oauth/google/link/callback"
+                )
+            if intent == "connect_mailbox":
+                return (
+                    self.google_mail_redirect_uri
+                    or f"{base_api}/api/v1/mail/accounts/google/callback"
                 )
             return self.google_redirect_uri or f"{base_api}/api/v1/auth/oauth/google/callback"
         if provider == "github":
@@ -247,6 +360,37 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         outbox_backoff_max_seconds=_parse_int(
             source.get("OUTBOX_BACKOFF_MAX_SECONDS"), 3600, minimum=1
         ),
+        gmail_sync_enabled=_parse_bool(source.get("GMAIL_SYNC_ENABLED"), default=False),
+        gmail_oauth_encryption_key=source.get("GMAIL_OAUTH_ENCRYPTION_KEY", "").strip(),
+        mongodb_url=source.get("MONGODB_URL", "").strip(),
+        mongodb_db_name=source.get("MONGODB_DB_NAME", "mailox_mail").strip() or "mailox_mail",
+        google_mail_redirect_uri=source.get("GOOGLE_MAIL_REDIRECT_URI", "").strip(),
+        google_pubsub_topic=source.get("GOOGLE_PUBSUB_TOPIC", "").strip(),
+        google_pubsub_push_audience=source.get("GOOGLE_PUBSUB_PUSH_AUDIENCE", "").strip(),
+        google_pubsub_push_sa_email=source.get("GOOGLE_PUBSUB_PUSH_SA_EMAIL", "").strip(),
+        gmail_watch_label_ids=_parse_csv(source.get("GMAIL_WATCH_LABEL_IDS"), ("INBOX",)),
+        gmail_watch_renew_hours=_parse_int(source.get("GMAIL_WATCH_RENEW_HOURS"), 24, minimum=1),
+        gmail_reconcile_minutes=_parse_int(source.get("GMAIL_RECONCILE_MINUTES"), 30, minimum=1),
+        initial_sync_window_days=_parse_int(source.get("INITIAL_SYNC_WINDOW_DAYS"), 90, minimum=1),
+        mail_worker_poll_seconds=_parse_int(source.get("MAIL_WORKER_POLL_SECONDS"), 3, minimum=1),
+        mail_worker_lease_seconds=_parse_int(
+            source.get("MAIL_WORKER_LEASE_SECONDS"), 120, minimum=5
+        ),
+        attachment_max_bytes=_parse_int(
+            source.get("ATTACHMENT_MAX_BYTES"), 25 * 1024 * 1024, minimum=1
+        ),
+        attachment_scan_mode=(
+            source.get("ATTACHMENT_SCAN_MODE", "disabled").strip().lower() or "disabled"
+        ),
+        nvidia_ai_enabled=_parse_bool(source.get("NVIDIA_AI_ENABLED"), default=False),
+        nvidia_api_base_url=(
+            source.get("NVIDIA_API_BASE_URL", "https://integrate.api.nvidia.com/v1")
+            .strip()
+            .rstrip("/")
+            or "https://integrate.api.nvidia.com/v1"
+        ),
+        nvidia_api_key=source.get("NVIDIA_API_KEY", "").strip(),
+        nvidia_model=source.get("NVIDIA_MODEL", "").strip(),
     )
 
 
@@ -280,6 +424,26 @@ def validate_runtime_settings(settings: Settings) -> None:
 
         if settings.login_otp_required and not settings.resend_enabled:
             errors.append("LOGIN_OTP_REQUIRED=true requires RESEND_ENABLED=true in production")
+
+        if settings.gmail_sync_enabled:
+            if is_placeholder_secret(settings.mongodb_url):
+                errors.append(
+                    "MONGODB_URL must be configured with non-placeholder credentials when "
+                    "GMAIL_SYNC_ENABLED=true in production"
+                )
+            if not _is_valid_32_byte_keyring(settings.gmail_oauth_encryption_key):
+                errors.append(
+                    "GMAIL_OAUTH_ENCRYPTION_KEY must be a valid non-placeholder 32-byte key "
+                    "or keyring when GMAIL_SYNC_ENABLED=true in production"
+                )
+
+    if settings.nvidia_ai_enabled:
+        if is_placeholder_secret(settings.nvidia_api_key):
+            errors.append(
+                "NVIDIA_API_KEY must be a non-placeholder credential when NVIDIA_AI_ENABLED=true"
+            )
+        if is_placeholder_secret(settings.nvidia_model):
+            errors.append("NVIDIA_MODEL must be configured when NVIDIA_AI_ENABLED=true")
 
     if settings.resend_enabled and is_placeholder_secret(settings.resend_api_key):
         errors.append(
