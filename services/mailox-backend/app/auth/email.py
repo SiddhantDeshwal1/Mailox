@@ -135,43 +135,151 @@ class ResendClient:
         return dict(data) if isinstance(data, dict) else {}
 
 
-def build_signup_otp_email(email: str, otp: str, ttl_minutes: int) -> tuple[str, str, str]:
-    """Build subject, HTML body, and plain-text body for signup verification OTP."""
-    safe_email = html.escape(email)
-    safe_otp = html.escape(otp)
-    subject = "Your Mailox verification code"
-    html_body = (
-        '<div style="margin: 0; padding: 32px 16px; background-color: #f7f4ee; '
-        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; "
-        'color: #1f1b16;">'
-        '<div style="max-width: 540px; margin: 0 auto; background-color: #fdfbf7; '
-        "border: 1px solid #e5dfd4; border-radius: 12px; padding: 32px 28px; "
+_LOGIN_METHOD_LABELS = {
+    "google": "Google",
+    "github": "GitHub",
+}
+
+
+def _wrap_mailox_email_html(
+    *,
+    preheader: str,
+    inner_html: str,
+    footer_note: str,
+) -> str:
+    """Wrap email content in Mailox's editorial, email-client-safe HTML layout."""
+    safe_preheader = html.escape(preheader)
+    safe_footer = html.escape(footer_note)
+    return (
+        "<!DOCTYPE html>"
+        '<html lang="en">'
+        "<head>"
+        '<meta charset="utf-8" />'
+        '<meta name="viewport" content="width=device-width, initial-scale=1.0" />'
+        "</head>"
+        '<body style="margin: 0; padding: 0; background-color: #f7f4ee; '
+        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "
+        'Helvetica, Arial, sans-serif; color: #1f1b16; -webkit-font-smoothing: antialiased;">'
+        '<span style="display:none;max-height:0;max-width:0;opacity:0;'
+        'overflow:hidden;mso-hide:all;">'
+        f"{safe_preheader}"
+        "</span>"
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" '
+        'style="width: 100%; background-color: #f7f4ee; margin: 0; padding: 0;">'
+        "<tr>"
+        '<td align="center" style="padding: 32px 16px;">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" '
+        'style="max-width: 560px; width: 100%; margin: 0 auto; background-color: #fdfbf7; '
+        "border: 1px solid #e5dfd4; border-radius: 12px; "
         'box-shadow: 0 1px 2px rgba(31, 27, 22, 0.06);">'
+        "<tr>"
+        '<td style="padding: 32px 28px; text-align: left; '
+        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, "
+        'Helvetica, Arial, sans-serif; color: #1f1b16;">'
         '<p style="margin: 0 0 18px; font-size: 13px; font-weight: 700; '
-        'letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e;">Mailox</p>'
-        '<h1 style="margin: 0 0 12px; font-size: 22px; line-height: 1.3; font-weight: 700; '
-        'color: #1f1b16;">Verify your email for Mailox</h1>'
-        '<p style="margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: #5e554a;">'
-        f'Enter this 6-digit verification code to confirm <strong style="color: #1f1b16;">'
-        f"{safe_email}</strong> and finish setting up your Personal workspace.</p>"
-        '<div style="margin: 0 0 24px;">'
+        'letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e;">MAILOX</p>'
+        f"{inner_html}"
+        '<hr style="border: 0; border-top: 1px solid #e5dfd4; margin: 24px 0 16px;" />'
+        '<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #5e554a;">'
+        f"{safe_footer}</p>"
+        "</td>"
+        "</tr>"
+        "</table>"
+        "</td>"
+        "</tr>"
+        "</table>"
+        "</body>"
+        "</html>"
+    )
+
+
+def _render_otp_pill_html(safe_otp: str) -> str:
+    """Render a prominent monospace 6-digit OTP badge for transactional auth emails."""
+    return (
+        '<div style="margin: 0 0 22px;">'
         '<span style="display: inline-block; padding: 14px 22px; background-color: #0f766e; '
         "color: #fdfbf7; border-radius: 10px; font-family: ui-monospace, SFMono-Regular, "
         "Menlo, Monaco, Consolas, 'Liberation Mono', monospace; font-size: 30px; "
         f'font-weight: 700; letter-spacing: 8px; line-height: 1;">{safe_otp}</span>'
         "</div>"
-        '<hr style="border: 0; border-top: 1px solid rgba(31, 27, 22, 0.12); margin: 0 0 16px;" />'
-        '<p style="margin: 0; font-size: 13px; line-height: 1.5; color: #5e554a;">'
-        f"This code expires in {ttl_minutes} minutes. If you didn't request this, "
-        "you can safely ignore this email.</p>"
-        "</div>"
-        "</div>"
+    )
+
+
+def build_signup_otp_email(email: str, otp: str, ttl_minutes: int) -> tuple[str, str, str]:
+    """Build subject, HTML body, and plain-text body for signup verification OTP."""
+    safe_email = html.escape(email)
+    safe_otp = html.escape(otp)
+    subject = "Your Mailox verification code"
+    inner_html = (
+        '<h1 style="margin: 0 0 12px; font-size: 22px; line-height: 1.3; font-weight: 700; '
+        'color: #1f1b16;">Verify your email for Mailox</h1>'
+        '<p style="margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: #5e554a;">'
+        f'Enter this 6-digit verification code to confirm <strong style="color: #1f1b16;">'
+        f"{safe_email}</strong> and finish setting up your Personal workspace.</p>"
+        f"{_render_otp_pill_html(safe_otp)}"
+        '<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #5e554a;">'
+        f'This code expires in <strong style="color: #1f1b16;">{ttl_minutes} minutes</strong>.'
+        "</p>"
+    )
+    html_body = _wrap_mailox_email_html(
+        preheader=(
+            "Enter this 6-digit verification code to finish setting up your Mailox workspace."
+        ),
+        inner_html=inner_html,
+        footer_note=(
+            f"This code expires in {ttl_minutes} minutes. If you didn't request this, "
+            "you can safely ignore this email."
+        ),
     )
     text_body = (
         "Mailox - Verify your email\n\n"
         f"Your verification code for {email} is: {otp}\n\n"
         f"This code expires in {ttl_minutes} minutes. "
         "If you didn't request this, you can safely ignore this message.\n"
+    )
+    return subject, html_body, text_body
+
+
+def build_login_otp_email(
+    email: str,
+    otp: str,
+    ttl_minutes: int,
+    *,
+    auth_method: str = "password",
+) -> tuple[str, str, str]:
+    """Build subject, HTML body, and plain-text body for login 2FA OTP verification."""
+    safe_email = html.escape(email)
+    safe_otp = html.escape(otp)
+    method_label = _LOGIN_METHOD_LABELS.get(auth_method.strip().lower(), "your password")
+    safe_method_label = html.escape(method_label)
+    subject = "Your Mailox sign-in verification code"
+    security_guidance = (
+        "If you didn't try to sign in, someone may have entered your credentials—"
+        "update your password or review Connected Accounts in Mailox Settings immediately."
+    )
+    inner_html = (
+        '<h1 style="margin: 0 0 12px; font-size: 22px; line-height: 1.3; font-weight: 700; '
+        'color: #1f1b16;">Confirm your Mailox sign-in</h1>'
+        '<p style="margin: 0 0 22px; font-size: 15px; line-height: 1.6; color: #5e554a;">'
+        f'We received a sign-in request for <strong style="color: #1f1b16;">{safe_email}</strong> '
+        f'via <strong style="color: #1f1b16;">{safe_method_label}</strong>. '
+        "Enter this 6-digit security code to continue:</p>"
+        f"{_render_otp_pill_html(safe_otp)}"
+        '<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #5e554a;">'
+        f'This code expires in <strong style="color: #1f1b16;">{ttl_minutes} minutes</strong>.'
+        "</p>"
+    )
+    html_body = _wrap_mailox_email_html(
+        preheader="Use this 6-digit security code to confirm your Mailox sign-in.",
+        inner_html=inner_html,
+        footer_note=security_guidance,
+    )
+    text_body = (
+        "Mailox - Confirm your sign-in\n\n"
+        f"We received a sign-in request for {email} via {method_label}.\n"
+        f"Your 6-digit security code is: {otp}\n\n"
+        f"This code expires in {ttl_minutes} minutes.\n\n"
+        f"{security_guidance}\n"
     )
     return subject, html_body, text_body
 
@@ -192,15 +300,7 @@ def build_welcome_body(
     safe_name = html.escape(clean_name)
     inbox_url = f"{public_web_url.rstrip('/')}/inbox"
     safe_url = html.escape(inbox_url)
-    html_body = (
-        '<div style="margin: 0; padding: 32px 16px; background-color: #f7f4ee; '
-        "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; "
-        'color: #1f1b16;">'
-        '<div style="max-width: 560px; margin: 0 auto; background-color: #fdfbf7; '
-        "border: 1px solid #e5dfd4; border-radius: 12px; padding: 32px 28px; "
-        'box-shadow: 0 1px 2px rgba(31, 27, 22, 0.06);">'
-        '<p style="margin: 0 0 18px; font-size: 13px; font-weight: 700; '
-        'letter-spacing: 0.08em; text-transform: uppercase; color: #0f766e;">Mailox</p>'
+    inner_html = (
         f'<h1 style="margin: 0 0 12px; font-size: 24px; line-height: 1.3; font-weight: 700; '
         f'color: #1f1b16;">Welcome to Mailox, {safe_name}</h1>'
         '<p style="margin: 0 0 20px; font-size: 15px; line-height: 1.6; color: #5e554a;">'
@@ -224,16 +324,25 @@ def build_welcome_body(
         "sign-in methods inside workspace settings."
         "</li>"
         "</ul>"
-        '<p style="margin: 0 0 22px;">'
+        '<table role="presentation" cellspacing="0" cellpadding="0" border="0" '
+        'style="margin: 0 0 4px;">'
+        "<tr>"
+        '<td style="border-radius: 8px; background-color: #0f766e;">'
         f'<a href="{safe_url}" '
-        'style="display: inline-block; padding: 12px 22px; background-color: #0f766e; '
+        'style="display: inline-block; padding: 12px 24px; background-color: #0f766e; '
         "color: #fdfbf7; font-size: 15px; font-weight: 600; text-decoration: none; "
-        'border-radius: 8px;">Open Mailox Inbox</a></p>'
-        '<hr style="border: 0; border-top: 1px solid rgba(31, 27, 22, 0.12); margin: 0 0 14px;" />'
-        '<p style="margin: 0; font-size: 12px; line-height: 1.5; color: #5e554a;">'
-        "Sent from Mailox Personal workspace onboarding.</p>"
-        "</div>"
-        "</div>"
+        'border-radius: 8px;">Open Mailox Inbox</a>'
+        "</td>"
+        "</tr>"
+        "</table>"
+    )
+    html_body = _wrap_mailox_email_html(
+        preheader=(
+            "Your Personal workspace is active: zero-rule inbox triage, "
+            "confidence scores, and unified security."
+        ),
+        inner_html=inner_html,
+        footer_note="Sent from Mailox Personal workspace onboarding.",
     )
     text_body = (
         f"Welcome to Mailox, {clean_name}!\n\n"
