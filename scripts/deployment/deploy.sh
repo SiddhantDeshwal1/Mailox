@@ -263,21 +263,37 @@ on_exit() {
 trap on_exit EXIT
 trap 'exit 130' INT TERM
 
+load_env_safe() {
+    local env_file="$1"
+    [[ -f "$env_file" ]] || return 0
+    local raw_line line key val
+    while IFS= read -r raw_line || [[ -n "$raw_line" ]]; do
+        line="${raw_line#"${raw_line%%[![:space:]]*}"}"
+        [[ -z "$line" || "$line" == \#* ]] && continue
+        [[ "$line" == export\ * ]] && line="${line#export }"
+        [[ "$line" == *=* ]] || continue
+        key="${line%%=*}"
+        val="${line#*=}"
+        key="${key%"${key##*[![:space:]]}"}"
+        val="${val#"${val%%[![:space:]]*}"}"
+        val="${val%"${val##*[![:space:]]}"}"
+        if [[ ${#val} -ge 2 ]]; then
+            if [[ ( "$val" == \"*\" && "$val" == *\" ) || ( "$val" == \'*\' && "$val" == *\' ) ]]; then
+                val="${val:1:${#val}-2}"
+            fi
+        fi
+        if [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]]; then
+            printf -v "$key" '%s' "$val"
+            export "${key?}"
+        fi
+    done < "$env_file"
+}
+
 OCI_VAULT_ENV="${MAILOX_ENV_DIR}/oci-vault.env"
-if [[ -f "$OCI_VAULT_ENV" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$OCI_VAULT_ENV"
-    set +a
-fi
+load_env_safe "$OCI_VAULT_ENV"
 
 PROD_ENV="${MAILOX_ENV_DIR}/prod.env"
-if [[ -f "$PROD_ENV" ]]; then
-    set -a
-    # shellcheck disable=SC1090
-    source "$PROD_ENV"
-    set +a
-fi
+load_env_safe "$PROD_ENV"
 
 resolve_image_and_revision() {
     local repo="$1"
