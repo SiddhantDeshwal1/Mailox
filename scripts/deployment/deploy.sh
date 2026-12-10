@@ -415,7 +415,13 @@ fi
 migrate_env_args+=(--env-file "${RAM_DIR}/migrate.env")
 
 podman run --rm --network mailox-net "${migrate_env_args[@]}" "$MIGRATE_IMAGE_DIGEST" migrate
-podman run --rm --network mailox-net "${migrate_env_args[@]}" "$MIGRATE_IMAGE_DIGEST" seed-owner
+
+OWNER_EMAIL_VAL="${OWNER_EMAIL:-$(parse_env_value "${RAM_DIR}/migrate.env" "OWNER_EMAIL")}"
+if [[ -n "$OWNER_EMAIL_VAL" ]]; then
+    podman run --rm --network mailox-net "${migrate_env_args[@]}" "$MIGRATE_IMAGE_DIGEST" seed-owner
+else
+    echo "[deploy] Skipping seed-owner (OWNER_EMAIL is unset)."
+fi
 
 # Start isolated candidate containers and run candidate healthcheck + synthetic login probe
 cleanup_candidates
