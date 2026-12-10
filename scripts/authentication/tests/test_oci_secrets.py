@@ -305,6 +305,14 @@ class FetchOciSecretsTests(unittest.TestCase):
             ai_env = fetch_mod.parse_env_file(write_dir / "ai.env")
             self.assertEqual(ai_env, {"HF_TOKEN": "hf_valid_token_987654"})
 
+            postgres_env = fetch_mod.parse_env_file(write_dir / "postgres.env")
+            self.assertEqual(postgres_env["POSTGRES_USER"], "mailox_user")
+            self.assertEqual(postgres_env["POSTGRES_DB"], "mailox_prod")
+            self.assertEqual(
+                postgres_env["POSTGRES_PASSWORD"],
+                "p@ss:w/rd#1?%2&special!99",
+            )
+
             # web.env must contain zero secrets
             web_env = fetch_mod.parse_env_file(write_dir / "web.env")
             self.assertEqual(

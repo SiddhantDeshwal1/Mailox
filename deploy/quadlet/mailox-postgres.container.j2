@@ -8,6 +8,7 @@ ContainerName=mailox-postgres
 Image={{ mailox_postgres_image | default('docker.io/library/postgres:16-alpine') }}
 Network=mailox-net.network
 Volume=mailox-postgres-data:/var/lib/postgresql/data:Z
+EnvironmentFile={{ mailox_env_dir | default('/opt/mailox/env') }}/prod.env
 EnvironmentFile={{ mailox_env_dir | default('/opt/mailox/env') }}/oci-vault.env
 EnvironmentFile=%t/mailox-pg/postgres.env
 HealthCmd=sh -c 'pg_isready -U "$${POSTGRES_USER:-mailox}" -d "$${POSTGRES_DB:-mailox}"'

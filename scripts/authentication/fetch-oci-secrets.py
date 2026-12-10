@@ -611,6 +611,16 @@ def materialize_secrets(
             if tgt in per_target_values:
                 per_target_values[tgt][env_var] = url
 
+    if "postgres" in per_target_values:
+        per_target_values["postgres"].setdefault(
+            "POSTGRES_USER",
+            merged_env.get("POSTGRES_USER", "").strip() or "mailox",
+        )
+        per_target_values["postgres"].setdefault(
+            "POSTGRES_DB",
+            merged_env.get("POSTGRES_DB", "").strip() or "mailox",
+        )
+
     if "web" in per_target_values:
         per_target_values["web"].update(web_env)
 
