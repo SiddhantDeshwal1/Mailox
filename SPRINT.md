@@ -9,7 +9,7 @@
 - [x] Phase 1 (Liveness Probe): Add `GET /livez` endpoint and switch container `HEALTHCHECK` away from `/healthz` so liveness checks do not wake auto-suspended Neon compute
 - [x] Phase 1 (Auto-Suspend Readiness): Support `DB_POOL_MIN_SIZE=0`, `DB_POOL_MAX_IDLE_SECONDS` (`max_idle`), `OUTBOX_WORKER_MAX_IDLE_SECONDS` adaptive idle backoff in `app/auth/worker.py`, `docker-compose.yml` `/livez` healthcheck, and short-lived SSE DB checkout in `app/mail/router.py` (59 backend tests + 18 OCI secrets tests + `ruff` passed; 16 Mongo integration tests skipped locally without `MAILOX_TEST_MONGODB_URL`)
 - [x] Phase 2 (OCI Vault & Deploy Split): `alpha-home-01-mailox-neon-*-postgres-password` Vault alignment, `oci-secrets.json` / `fetch-oci-secrets.py` split (`mailox_app` pooled vs `mailox_migrate` direct + `sslmode=require`), Ansible/deploy `POSTGRES_CLOUD_ENABLED` support, and updated docs preserving the MongoDB + GridFS design for future Atlas enablement (`validate-secret-names.py`, 20 OCI secrets tests, 17 DB tests + 9 subtests, `bash -n`, and YAML/J2 checks passed)
-- [ ] Phase 3: Disposable Neon branch (`rehearsal-migration`) PG 16.16 -> PG 18.7 rehearsal & migration runbook
+- [x] Phase 3 (Neon Rehearsal & Runbook): Disposable Neon branch (`rehearsal-migration`) PG 18.7 migrations `0001`–`0005` + `mailox_app`/`mailox_backup` `pg_dump`/`pg_restore` parity drill, `docs/database/runbooks/migrate-to-neon.md`, and updated `services/mailox-db/README.md` + `docs/database/runbooks/run-migrations.md`
 - [ ] Phase 4: Approved production cutover to `alpha-home-01-mailox-postgres` + DataOps backup/restore verification
 
 The existing V1_006 production-enablement task remains pending below.

@@ -39,15 +39,15 @@ flowchart LR
 | **`mailox-backend`** | `127.0.0.1:8200` + `mailox-net` | Core REST API (`/livez` liveness, `/healthz` DB/store readiness, `/api/v1/*`), auth, ingestion, account state | RAM-injected runtime secrets from OCI Vault |
 | **`mailox-outbox-worker`** | `mailox-net` (no host port) | Asynchronous outbox processor for auth emails, delivery, and retries (`python -m app.auth.worker`; supports adaptive idle backoff for Neon auto-suspend) | RAM-injected runtime secrets from OCI Vault |
 | **`mailox-mail-worker`** | `mailox-net` (no host port) | Asynchronous Gmail sync, watch renewal, and AI triage worker (`python -m app.mail.worker`; idles when `GMAIL_SYNC_ENABLED=false`) | RAM-injected runtime secrets (`mail-worker.env`) from OCI Vault |
-| **`mailox-postgres`** | `mailox-net:5432` (**never** host-published) | PostgreSQL 16 Alpine auth/account datastore (migrating under `V1_010` to Neon PostgreSQL 18 with auto-suspend readiness and `sslmode=require`) | Password injected via `%t/mailox-pg` tmpfs (`ExecStartPre`/`ExecStartPost`) |
+| **`mailox-postgres`** | `mailox-net:5432` (**never** host-published) | PostgreSQL 16 Alpine auth/account datastore (migrating under `V1_010` to Neon PostgreSQL 18.7 `alpha-home-01-mailox-postgres` / `tiny-shadow-23142660` in `aws-ap-southeast-1` with auto-suspend readiness and `sslmode=require`) | Password injected via `%t/mailox-pg` tmpfs (`ExecStartPre`/`ExecStartPost`) |
 | **`mongod.service`** | Native host OS (`127.0.0.1` + Podman gateway `:27017`, outside Podman) | MongoDB + GridFS mail, threads, and attachment store (`mailox_mail`), gated by `GMAIL_SYNC_ENABLED` | SCRAM-SHA-256 credentials from `alpha-home-01-mailox-mongodb-password` |
-| **`mailox-db-migrate`** | `mailox-net` (one-shot) | Advisory-locked forward-only SQL migrator (`0001..0003`), idempotent `$argon2id$` owner seeder, and conditional `migrate-mongo` index initializer | RAM-injected DB credentials |
+| **`mailox-db-migrate`** | `mailox-net` (one-shot) | Advisory-locked forward-only SQL migrator (`0001..0005`), idempotent `$argon2id$` owner seeder, and conditional `migrate-mongo` index initializer | RAM-injected DB credentials |
 | **`mailox-ai`** | Private / `mailox-net` | Python NLP spam filter and hierarchical email category classifier (`services/mailox-ai`) | No public exposure |
 
 > [!IMPORTANT]
 > `mailox-web` must remain **100% secret-free**. All authenticated browser requests flow same-origin through Caddy (`https://mailox.me/api/v1/*`) directly to `mailox-backend` on `127.0.0.1:8200`.
 
-### Probe Separation & Neon PostgreSQL 18 Auto-Suspend Readiness (`V1_010`)
+### Probe Separation & Neon PostgreSQL 18.7 Auto-Suspend Readiness (`V1_010`)
 
 - **`GET /livez` (Container Liveness) vs `GET /healthz` (DB & Store Readiness):** `mailox-backend` exposes `GET /livez` for container `HEALTHCHECK` probes without querying PostgreSQL or MongoDB, preventing periodic liveness checks from waking an auto-suspended Neon compute. `GET /healthz` performs active dependency readiness checks (`SELECT 1` against PostgreSQL, plus MongoDB `mailox_mail` connectivity when `GMAIL_SYNC_ENABLED=true` or `MONGODB_URL` is configured).
 - **Neon Auto-Suspend & Connection Split:** Under `V1_010`, backend pooling supports `DB_POOL_MIN_SIZE=0`, idle connection expiration (`DB_POOL_MAX_IDLE_SECONDS` / `max_idle`), and adaptive idle backoff in `app.auth.worker` (`OUTBOX_WORKER_MAX_IDLE_SECONDS`), alongside split PostgreSQL endpoints (`mailox_app` pooled, `mailox_migrate` direct, `mailox_backup` DataOps with `sslmode=require`).

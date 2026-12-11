@@ -110,6 +110,7 @@ Ansible syncs runtime scripts from `scripts/database/` onto `alpha-home-01` unde
 | --- | --- | --- | --- |
 | Apply forward-only migrations | `scripts/database/run-migrations.sh` -> `services/mailox-db/main.py` | `/opt/mailox/bin/run-migrations.sh` | [Run Migrations Runbook](./runbooks/run-migrations.md) |
 | Seed initial owner (`$argon2id$`) | `scripts/database/seed-owner.sh` -> `services/mailox-db/main.py` | `/opt/mailox/bin/seed-owner.sh` | [Seed Owner Runbook](./runbooks/seed-owner.md) |
+| Migrate PG 16.16 -> Neon PG 18.7 | `neon` CLI, `pg_dump` / `pg_restore` (v18), `deploy.sh` | `/opt/mailox/bin/deploy.sh` | [Migrate to Neon Runbook](./runbooks/migrate-to-neon.md) |
 
 ---
 
@@ -117,6 +118,7 @@ Ansible syncs runtime scripts from `scripts/database/` onto `alpha-home-01` unde
 
 - [Run Migrations Runbook](./runbooks/run-migrations.md)
 - [Seed Owner Runbook](./runbooks/seed-owner.md)
+- [Migrate to Neon Runbook](./runbooks/migrate-to-neon.md)
 - [Architecture Overview](../architecture/overview.md)
 - [Network Architecture](../architecture/network.md)
 - [Server & OCI Resource Naming](../architecture/servers.md)

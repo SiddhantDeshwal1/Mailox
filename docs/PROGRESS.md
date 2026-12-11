@@ -40,5 +40,5 @@ V1_007–V1_009 implementation and verification are documented in [Mail correctn
 - [ ] `V1_010` — **Neon PostgreSQL 18 Readiness, Auto-Suspend & Cloud Migration**
   - [x] Phase 1: Neon auto-suspend backend readiness (`DB_POOL_MIN_SIZE=0`, `max_idle`, `auth/worker.py` adaptive idle backoff, `/livez` container liveness probe).
   - [x] Phase 2: OCI Vault & deploy manifest split — `alpha-home-01-mailox-neon-*-postgres-password` Vault alignment, `oci-secrets.json` / `fetch-oci-secrets.py` split (`mailox_app` pooled vs `mailox_migrate` direct + `sslmode=require`), Ansible/deploy `POSTGRES_CLOUD_ENABLED` support, and updated docs preserving the MongoDB + GridFS design for future Atlas enablement.
-  - [ ] Phase 3: Disposable Neon branch (`rehearsal-migration`) PG 16.16 -> PG 18.7 rehearsal & migration runbook.
+  - [x] Phase 3: Disposable Neon branch (`rehearsal-migration`) PG 18.7 rehearsal (migrations `0001`–`0005` + `mailox_app`/`mailox_backup` `pg_dump`/`pg_restore` parity drill), `docs/database/runbooks/migrate-to-neon.md`, and updated `services/mailox-db/README.md` + `docs/database/runbooks/run-migrations.md`.
   - [ ] Phase 4: Approved production cutover to `alpha-home-01-mailox-postgres` + DataOps backup/restore verification.
