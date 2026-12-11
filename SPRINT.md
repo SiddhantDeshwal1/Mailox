@@ -1,5 +1,20 @@
 # Active Sprint
 
+## Approved correctness improvements
+
+- **Author/Assignee:** @siddhantdeshwal1
+- **Task:** V1_007–V1_009 — Approved low-level design implementation
+- **Started:** 2026-12-10 15:35:26
+- **Finished:** 2026-12-11 08:09:36
+- [x] V1_007: Immutable sending and reconciliation
+- [x] V1_008: Mailbox coordination and checkpoint catch-up
+- [x] V1_009: Inbox request lifecycle
+- [x] Dependency-complete backend, MongoDB integration, and frontend verification
+
+Validation: 62 backend tests (including real MongoDB), 17 database tests plus 9 subtests, 60 frontend unit tests, and 33 browser tests passed; one desktop-only browser case is intentionally skipped on mobile. Ruff, ESLint, type checking, formatting checks, secret-name validation, CI YAML parsing, and the production build passed. See [implementation and rollout notes](docs/architecture/mail-correctness.md).
+
+The existing V1_006 production-enablement task remains pending below.
+
 - **Author/Assignee:** @siddhantdeshwal1
 - **Task:** V1_001..V1_006 - Audit Remediation & Full Gmail/MongoDB/AI Product Implementation
 - **Started:** 2026-12-10 09:06:00

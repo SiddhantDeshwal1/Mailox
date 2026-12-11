@@ -4,6 +4,15 @@ All Mailox roadmap tasks and Gmail product phases are registered here using stru
 
 ## V1 Gmail Product Phases
 
+V1_007–V1_009 implementation and verification are documented in [Mail correctness](architecture/mail-correctness.md). Production enablement remains tracked separately in V1_006.
+
+- [x] `V1_007` — **Immutable send commands and delivery reconciliation**
+  - Snapshot validated content and attachments, enforce idempotency, preserve attachment references, and reconcile uncertain sends without automatic redispatch.
+- [x] `V1_008` — **Mailbox sync coordination and reliable checkpoints**
+  - Renewable mailbox leases, stale-worker guards, durable notification generations, and backfill history catch-up with real MongoDB verification.
+- [x] `V1_009` — **Inbox request lifecycle**
+  - Extract request lifecycle hook, reject obsolete responses, coordinate pagination/SSE, and test account switching and logout.
+
 - [x] `V1_001` — **Phase 1: Governance, Documentation, Skills & AI-Script Cleanup**
   - Reconcile `RULES.md` with `AGENTS.md` (Mailox naming, `deploy/` & `scripts/` paths, `--manifest` flag alignment, documentation exceptions, conditional `when:` rules, and AES-256-GCM Gmail OAuth token exception for external MongoDB).
   - Add `.agents/skills/git-commit/SKILL.md`, `docs/PROGRESS.md`, and root `SPRINT.md`.
