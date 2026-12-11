@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import json
+import math
 import os
 from dataclasses import dataclass
 from functools import lru_cache
@@ -49,6 +50,20 @@ def _parse_int(raw: str | None, default: int, *, minimum: int | None = None) -> 
         raise ConfigValidationError(f"Invalid integer configuration value: {raw!r}") from exc
     if minimum is not None and value < minimum:
         raise ConfigValidationError(f"Integer configuration value {value} must be >= {minimum}")
+    return value
+
+
+def _parse_float(raw: str | None, default: float, *, minimum: float | None = None) -> float:
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        value = float(raw.strip())
+    except ValueError as exc:
+        raise ConfigValidationError(f"Invalid float configuration value: {raw!r}") from exc
+    if not math.isfinite(value):
+        raise ConfigValidationError(f"Float configuration value must be finite: {raw!r}")
+    if minimum is not None and value < minimum:
+        raise ConfigValidationError(f"Float configuration value {value} must be >= {minimum}")
     return value
 
 
@@ -159,6 +174,8 @@ class Settings:
     mail_oauth_state_cookie_name: str = MAIL_OAUTH_STATE_COOKIE_NAME
     mail_oauth_cookie_path: str = MAIL_OAUTH_COOKIE_PATH
 
+    db_pool_max_idle_seconds: float = 60.0
+
     login_max_attempts: int = 5
     login_lockout_minutes: int = 15
     login_otp_required: bool = True
@@ -191,6 +208,7 @@ class Settings:
     github_link_redirect_uri: str = ""
 
     outbox_worker_poll_seconds: int = 5
+    outbox_worker_max_idle_poll_seconds: int = 360
     outbox_worker_batch_size: int = 10
     outbox_lease_seconds: int = 60
     outbox_max_attempts: int = 5
@@ -297,8 +315,11 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         host=source.get("HOST", "0.0.0.0").strip() or "0.0.0.0",
         port=_parse_int(source.get("PORT"), 8000, minimum=1),
         database_url=source.get("DATABASE_URL", "").strip(),
-        db_pool_min_size=_parse_int(source.get("DB_POOL_MIN_SIZE"), 2, minimum=1),
+        db_pool_min_size=_parse_int(source.get("DB_POOL_MIN_SIZE"), 0, minimum=0),
         db_pool_max_size=_parse_int(source.get("DB_POOL_MAX_SIZE"), 10, minimum=1),
+        db_pool_max_idle_seconds=_parse_float(
+            source.get("DB_POOL_MAX_IDLE_SECONDS"), 60.0, minimum=1.0
+        ),
         jwt_secret=source.get("JWT_SECRET", "dev-secret-local-only-do-not-use-in-prod"),
         jwt_algorithm="HS256",
         jwt_issuer=source.get("JWT_ISSUER", "mailox-backend").strip() or "mailox-backend",
@@ -351,6 +372,9 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         outbox_worker_poll_seconds=_parse_int(
             source.get("OUTBOX_WORKER_POLL_SECONDS"), 5, minimum=1
         ),
+        outbox_worker_max_idle_poll_seconds=_parse_int(
+            source.get("OUTBOX_WORKER_MAX_IDLE_SECONDS"), 360, minimum=1
+        ),
         outbox_worker_batch_size=_parse_int(source.get("OUTBOX_WORKER_BATCH_SIZE"), 10, minimum=1),
         outbox_lease_seconds=_parse_int(source.get("OUTBOX_LEASE_SECONDS"), 60, minimum=5),
         outbox_max_attempts=_parse_int(source.get("OUTBOX_MAX_ATTEMPTS"), 5, minimum=1),
@@ -400,6 +424,9 @@ def validate_runtime_settings(settings: Settings) -> None:
 
     if settings.db_pool_min_size > settings.db_pool_max_size:
         errors.append("DB_POOL_MIN_SIZE must be <= DB_POOL_MAX_SIZE")
+
+    if settings.outbox_worker_max_idle_poll_seconds < settings.outbox_worker_poll_seconds:
+        errors.append("OUTBOX_WORKER_MAX_IDLE_SECONDS must be >= OUTBOX_WORKER_POLL_SECONDS")
 
     if (
         settings.is_production or settings.cookie_secure

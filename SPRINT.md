@@ -1,5 +1,19 @@
 # Active Sprint
 
+## Neon PostgreSQL 18 Readiness, Auto-Suspend & Cloud Migration (`V1_010`)
+
+- **Author/Assignee:** @siddhantdeshwal1
+- **Task:** V1_010 — Neon PostgreSQL 18 Readiness, Auto-Suspend & Cloud Migration
+- **Started:** 2026-12-11 17:48:00
+- [x] Register `V1_010` in `docs/PROGRESS.md` and `SPRINT.md`, and update `services/mailox-backend/README.md` + `docs/architecture/overview.md`
+- [x] Phase 1 (Liveness Probe): Add `GET /livez` endpoint and switch container `HEALTHCHECK` away from `/healthz` so liveness checks do not wake auto-suspended Neon compute
+- [x] Phase 1 (Auto-Suspend Readiness): Support `DB_POOL_MIN_SIZE=0`, `DB_POOL_MAX_IDLE_SECONDS` (`max_idle`), `OUTBOX_WORKER_MAX_IDLE_SECONDS` adaptive idle backoff in `app/auth/worker.py`, `docker-compose.yml` `/livez` healthcheck, and short-lived SSE DB checkout in `app/mail/router.py` (59 backend tests + 18 OCI secrets tests + `ruff` passed; 16 Mongo integration tests skipped locally without `MAILOX_TEST_MONGODB_URL`)
+- [ ] Phase 2: OCI Vault & deploy manifest split (`mailox_app` pooled / `mailox_migrate` direct / `mailox_backup` DataOps, `sslmode=require`, preserving MongoDB + GridFS design docs for future Atlas enablement)
+- [ ] Phase 3: Disposable Neon branch (`rehearsal-migration`) PG 16.16 -> PG 18.7 rehearsal & migration runbook
+- [ ] Phase 4: Approved production cutover to `alpha-home-01-mailox-postgres` + DataOps backup/restore verification
+
+The existing V1_006 production-enablement task remains pending below.
+
 ## Approved correctness improvements
 
 - **Author/Assignee:** @siddhantdeshwal1

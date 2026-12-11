@@ -65,6 +65,7 @@ def create_app(
                 runtime_settings.database_url,
                 min_size=runtime_settings.db_pool_min_size,
                 max_size=runtime_settings.db_pool_max_size,
+                max_idle=getattr(runtime_settings, "db_pool_max_idle_seconds", 60.0),
             )
             owns_pool = True
 
@@ -124,6 +125,10 @@ def create_app(
         application.include_router(mail_router)
     if ai_router is not None:
         application.include_router(ai_router)
+
+    @application.get("/livez", tags=["health"])
+    def livez() -> JSONResponse:
+        return JSONResponse(status_code=status.HTTP_200_OK, content={"status": "ok"})
 
     @application.get("/healthz", tags=["health"])
     def healthz(request: Request) -> JSONResponse:

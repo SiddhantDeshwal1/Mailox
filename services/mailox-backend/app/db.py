@@ -16,8 +16,9 @@ logger = logging.getLogger(__name__)
 def create_pool(
     database_url: str,
     *,
-    min_size: int = 2,
+    min_size: int = 0,
     max_size: int = 10,
+    max_idle: float = 60.0,
 ) -> ConnectionPool[Any]:
     """Create and open a synchronous psycopg3 connection pool returning dict rows."""
     if not database_url:
@@ -26,6 +27,7 @@ def create_pool(
         conninfo=database_url,
         min_size=min_size,
         max_size=max_size,
+        max_idle=max_idle,
         kwargs={"row_factory": dict_row},
         open=True,
     )

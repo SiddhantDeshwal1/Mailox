@@ -1,6 +1,6 @@
 # Mailox Master Progress & Roadmap
 
-All Mailox roadmap tasks and Gmail product phases are registered here using structured task IDs (`V1_001`–`V1_006`) prior to sprint loading in [SPRINT.md](../SPRINT.md), per [RULES.md](../RULES.md).
+All Mailox roadmap tasks and Gmail product phases are registered here using structured task IDs (`V1_001`–`V1_010`) prior to sprint loading in [SPRINT.md](../SPRINT.md), per [RULES.md](../RULES.md).
 
 ## V1 Gmail Product Phases
 
@@ -34,3 +34,11 @@ V1_007–V1_009 implementation and verification are documented in [Mail correctn
 - [ ] `V1_006` — **Phase 6: Production Enablement & Google Verification Launch**
   - [x] Ship Ansible host MongoDB role, `mail-worker` deploy/healthcheck integration, Caddy SSE `flush_interval -1`, and CI/CD pipelines.
   - [ ] Operator enablement on `alpha-home-01`: provision `alpha-home-01-mailox-mongodb-password`, `alpha-home-01-mailox-oauth-encryption-key`, flip `gmail_sync_enabled` & `mongodb_host_install_enabled`, run Ansible bootstrap, and complete Google `gmail.modify` + CASA Tier 2 public verification.
+
+## Infrastructure & Cloud Database Migration
+
+- [ ] `V1_010` — **Neon PostgreSQL 18 Readiness, Auto-Suspend & Cloud Migration**
+  - [ ] Phase 1: Neon auto-suspend backend readiness (`DB_POOL_MIN_SIZE=0`, `max_idle`, `auth/worker.py` adaptive idle backoff, `/livez` container liveness probe).
+  - [ ] Phase 2: OCI Vault & deploy manifest split (`mailox_app` pooled / `mailox_migrate` direct / `mailox_backup` DataOps, `sslmode=require`, preserving MongoDB + GridFS design docs for future Atlas enablement).
+  - [ ] Phase 3: Disposable Neon branch (`rehearsal-migration`) PG 16.16 -> PG 18.7 rehearsal & migration runbook.
+  - [ ] Phase 4: Approved production cutover to `alpha-home-01-mailox-postgres` + DataOps backup/restore verification.

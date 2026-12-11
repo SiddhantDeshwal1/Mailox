@@ -15,7 +15,8 @@ FastAPI authentication API and PostgreSQL transactional outbox worker for Mailox
 
 ## Endpoints
 
-- `GET /healthz` — verifies PostgreSQL connectivity (`SELECT 1`)
+- `GET /livez` — lightweight process liveness check (`{"status": "ok"}`); does not query PostgreSQL or wake auto-suspended Neon compute (used by container `HEALTHCHECK`)
+- `GET /healthz` — readiness probe verifying PostgreSQL connectivity (`SELECT 1`) and MongoDB (`mail_store`) health when `GMAIL_SYNC_ENABLED=true` or `MONGODB_URL` is configured
 - `GET /api/v1/auth/capabilities` — enabled auth methods (`Cache-Control: no-store`)
 - `POST /api/v1/auth/login`
 - `POST /api/v1/auth/refresh`
@@ -38,6 +39,9 @@ FastAPI authentication API and PostgreSQL transactional outbox worker for Mailox
 | --- | --- | --- |
 | `APP_ENV` | `development` | Set to `production` to enforce strict boot validation |
 | `DATABASE_URL` | `""` | Required in production (non-placeholder Postgres DSN) |
+| `DB_POOL_MIN_SIZE` | `2` | Minimum `psycopg_pool` connections; set to `0` for Neon auto-suspend so idle pools drain to zero |
+| `DB_POOL_MAX_IDLE_SECONDS` | *(configured in Phase 1)* | Maximum idle connection lifetime (`max_idle` seconds) before pooled connections close to allow Neon compute suspension |
+| `OUTBOX_WORKER_MAX_IDLE_SECONDS` | *(configured in Phase 1)* | Maximum adaptive idle backoff interval (seconds) for `app.auth.worker` when no `email_outbox` rows are due |
 | `JWT_SECRET` | dev fallback | Must be `>= 32` chars and non-placeholder in production |
 | `PUBLIC_WEB_URL` | `http://localhost:3000` | Must start with `https://` in production or when `COOKIE_SECURE=true` |
 | `PUBLIC_API_URL` | `http://localhost:8000` | Used to derive default OAuth callback URIs |

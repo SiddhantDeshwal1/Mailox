@@ -265,7 +265,7 @@ class SourceSyntaxAndPackagingTests(unittest.TestCase):
         self.assertIn("USER 1001", dockerfile)
         self.assertIn("EXPOSE 8000", dockerfile)
         self.assertIn("HEALTHCHECK", dockerfile)
-        self.assertIn("/healthz", dockerfile)
+        self.assertIn("/livez", dockerfile)
         self.assertIn("uvicorn", dockerfile)
 
         pyproject = (BACKEND_ROOT / "pyproject.toml").read_text(encoding="utf-8")

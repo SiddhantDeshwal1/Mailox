@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import formataddr, parseaddr
 from typing import Any, Literal
@@ -1750,17 +1751,45 @@ def update_preferences(
     return {"preferences": _serialize_doc(updated)}
 
 
+@contextlib.contextmanager
+def _short_lived_db_conn(request: Request) -> Iterator[Any]:
+    """Acquire a DB connection for pre-stream auth and release it before streaming starts."""
+    overrides = getattr(request.app, "dependency_overrides", None) or {}
+    provider = overrides.get(get_db_conn, get_db_conn)
+    params = inspect.signature(provider).parameters
+    result = provider(request) if "request" in params or len(params) >= 1 else provider()
+    if inspect.isgenerator(result):
+        exc_occurred = False
+        try:
+            conn = next(result)
+        except StopIteration as exc:
+            raise RuntimeError("DB dependency yielded no connection") from exc
+        try:
+            yield conn
+        except BaseException as exc:
+            exc_occurred = True
+            with contextlib.suppress(StopIteration):
+                result.throw(exc)
+        finally:
+            if not exc_occurred:
+                with contextlib.suppress(StopIteration):
+                    next(result)
+            result.close()
+    else:
+        yield result
+
+
 @router.get("/events")
 def stream_mail_events(
     request: Request,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     max_polls: int | None = Query(default=None, ge=1, le=100),
     claims: dict[str, Any] = Depends(get_current_token_claims),
-    conn: Any = Depends(get_db_conn),
     settings: Settings = Depends(get_app_settings),
 ) -> StreamingResponse:
     """Server-Sent Events stream for real-time user-scoped mail updates."""
-    user = _resolve_active_user(claims, conn)
+    with _short_lived_db_conn(request) as conn:
+        user = _resolve_active_user(claims, conn)
     mongo_db = _require_mail_enabled(request, settings)
     repo = _get_mail_repo(request, settings, mongo_db)
     user_id = user["user_id"]

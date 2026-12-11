@@ -75,22 +75,37 @@ def run_worker_loop(
     shutdown = stop_event or threading.Event()
     claim_owner = make_claim_owner()
     iterations = 0
+    base_poll = max(1, settings.outbox_worker_poll_seconds)
+    max_idle_poll = max(
+        base_poll,
+        getattr(settings, "outbox_worker_max_idle_poll_seconds", 360),
+    )
+    sleep_seconds = base_poll
 
     logger.info(
-        "Outbox worker %s started (poll=%ss)", claim_owner, settings.outbox_worker_poll_seconds
+        "Outbox worker %s started (poll=%ss, max_idle_poll=%ss)",
+        claim_owner,
+        base_poll,
+        max_idle_poll,
     )
     while not shutdown.is_set():
+        current_wait = sleep_seconds
         try:
             counts = process_outbox_once(pool, resend_client, settings, claim_owner=claim_owner)
             if counts["claimed"] > 0:
                 logger.info("Outbox batch processed: %s", counts)
+                sleep_seconds = base_poll
+                current_wait = sleep_seconds
+            else:
+                sleep_seconds = min(max_idle_poll, sleep_seconds * 2)
         except Exception:
             logger.exception("Unhandled error in outbox worker iteration")
+            sleep_seconds = min(max_idle_poll, sleep_seconds * 2)
 
         iterations += 1
         if max_iterations is not None and iterations >= max_iterations:
             break
-        shutdown.wait(settings.outbox_worker_poll_seconds)
+        shutdown.wait(current_wait)
 
     logger.info("Outbox worker %s stopped cleanly", claim_owner)
 
@@ -115,8 +130,9 @@ def main() -> None:
 
     pool = create_pool(
         settings.database_url,
-        min_size=1,
-        max_size=max(2, settings.db_pool_min_size),
+        min_size=0,
+        max_size=max(2, settings.db_pool_max_size),
+        max_idle=getattr(settings, "db_pool_max_idle_seconds", 60.0),
     )
     resend_client = (
         ResendClient(api_key=settings.resend_api_key, base_url=settings.resend_base_url)
