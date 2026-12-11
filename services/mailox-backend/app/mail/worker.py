@@ -18,6 +18,8 @@ import httpx
 
 from app.auth.oauth import OAuthProviderError
 from app.config import Settings, load_settings, validate_runtime_settings
+from app.mail.commands import SendCommand
+from app.mail.coordination import LeasedGmailClient, LeaseHeartbeat, SyncLeaseLost
 from app.mail.crypto import AesGcmTokenCipher
 from app.mail.gmail_client import (
     GmailApiClient,
@@ -32,7 +34,6 @@ from app.mail.gmail_client import (
 from app.mail.html_sanitizer import sanitize_email_html
 from app.mail.mime_parser import (
     build_raw_rfc822,
-    make_deterministic_message_id,
     parse_raw_rfc822,
 )
 from app.mail.mongo import (
@@ -331,23 +332,25 @@ def _run_full_window_sync(
     repo.upsert_labels(mailbox_account_id, user_id, labels)
 
     sync_state = repo.get_sync_state(mailbox_account_id) or {}
-    latest_history_id: str | None = (
-        None
-        if is_rebuild
-        else (str(sync_state["history_id"]) if sync_state.get("history_id") else None)
+    baseline = sync_state.get("history_id")
+    watch_expiration = None
+    if is_rebuild or not baseline:
+        if settings.google_pubsub_topic:
+            watch = gmail_client.watch_mailbox(
+                access_token, settings.google_pubsub_topic, label_ids=settings.gmail_watch_label_ids
+            )
+            baseline = watch["historyId"]
+            watch_expiration = _epoch_ms_to_utc(watch.get("expiration"))
+        else:
+            baseline = gmail_client.get_profile(access_token)["historyId"]
+    # Persist the starting checkpoint, never a history ID seen on an individual message.
+    repo.update_sync_state(
+        mailbox_account_id,
+        user_id,
+        history_id=str(baseline),
+        watch_expiration=watch_expiration,
+        initial_sync_completed=False,
     )
-    watch_expiration: datetime | None = None
-    if is_rebuild and settings.google_pubsub_topic:
-        watch_resp = gmail_client.watch_mailbox(
-            access_token,
-            settings.google_pubsub_topic,
-            label_ids=settings.gmail_watch_label_ids,
-        )
-        latest_history_id = _max_history_str(
-            latest_history_id,
-            str(watch_resp.get("historyId") or "") or None,
-        )
-        watch_expiration = _epoch_ms_to_utc(watch_resp.get("expiration"))
 
     query = f"newer_than:{settings.initial_sync_window_days}d"
     page_token: str | None = None
@@ -365,7 +368,7 @@ def _run_full_window_sync(
             if not msg_id:
                 continue
             try:
-                msg_history = _sync_gmail_message(
+                _sync_gmail_message(
                     repo,
                     gmail_client,
                     access_token,
@@ -373,7 +376,6 @@ def _run_full_window_sync(
                     user_id,
                     str(msg_id),
                 )
-                latest_history_id = _max_history_str(latest_history_id, msg_history)
                 synced_count += 1
             except GmailNotFoundError:
                 continue
@@ -382,13 +384,21 @@ def _run_full_window_sync(
         if not page_token:
             break
 
+    catchup = _run_history_sync(
+        repo,
+        gmail_client,
+        access_token,
+        mailbox_account_id,
+        user_id,
+        settings,
+        start_checkpoint=str(baseline),
+        rebuild_on_expired=False,
+    )
     completed_at = _utcnow()
     repo.update_sync_state(
         mailbox_account_id,
         user_id,
-        history_id=latest_history_id,
-        watch_expiration=watch_expiration,
-        keep_older_history_id=False,
+        initial_sync_completed=True,
         last_full_rebuild_at=completed_at,
         last_reconcile_at=completed_at if is_rebuild else None,
     )
@@ -404,7 +414,7 @@ def _run_full_window_sync(
             "synced_at": now.isoformat(),
         },
     )
-    return {"synced_messages": synced_count, "history_id": latest_history_id}
+    return {"synced_messages": synced_count, "history_id": catchup["history_id"]}
 
 
 def _run_history_sync(
@@ -417,9 +427,15 @@ def _run_history_sync(
     *,
     payload: dict[str, Any] | None = None,
     mark_reconcile: bool = False,
+    start_checkpoint: str | None = None,
+    rebuild_on_expired: bool = True,
 ) -> dict[str, Any]:
     sync_state = repo.get_sync_state(mailbox_account_id) or {}
-    start_history_id = sync_state.get("history_id") or (payload or {}).get("history_id")
+    if start_checkpoint is None and sync_state.get("initial_sync_completed") is False:
+        return _run_full_window_sync(
+            repo, gmail_client, access_token, mailbox_account_id, user_id, settings, is_rebuild=True
+        )
+    start_history_id = start_checkpoint or sync_state.get("history_id")
     if not start_history_id:
         return _run_full_window_sync(
             repo,
@@ -444,7 +460,7 @@ def _run_history_sync(
                 page_token=page_token,
                 max_results=500,
             )
-            if history_resp.get("historyId"):
+            if page_token is None and history_resp.get("historyId"):
                 latest_history_id = (
                     _max_history_str(latest_history_id, str(history_resp["historyId"]))
                     or latest_history_id
@@ -475,6 +491,8 @@ def _run_history_sync(
             if not page_token:
                 break
     except GmailHistoryExpiredError:
+        if not rebuild_on_expired:
+            raise
         logger.warning(
             "Gmail historyId=%s expired (404) for mailbox %s; rebuilding %sd window",
             start_history_id,
@@ -494,16 +512,13 @@ def _run_history_sync(
     synced_count = 0
     for msg_id in changed_ids:
         try:
-            msg_history = _sync_gmail_message(
+            _sync_gmail_message(
                 repo,
                 gmail_client,
                 access_token,
                 mailbox_account_id,
                 user_id,
                 msg_id,
-            )
-            latest_history_id = (
-                _max_history_str(latest_history_id, msg_history) or latest_history_id
             )
             synced_count += 1
         except GmailNotFoundError:
@@ -589,6 +604,44 @@ def process_sync_job(
     claim_owner: str,
     http_client: httpx.Client | None = None,
 ) -> str:
+    job_id = str(job.get("id") or job.get("_id"))
+    lease = repo.acquire_sync_lease(
+        job["mailbox_account_id"], job["user_id"], claim_owner, settings.mail_worker_lease_seconds
+    )
+    if lease is None:
+        repo.defer_busy_sync_job(job_id, claim_owner)
+        return "mailbox_busy"
+    scoped = repo.with_sync_lease(lease)
+    try:
+        with LeaseHeartbeat(
+            lambda: scoped.renew_sync_lease(job_id, settings.mail_worker_lease_seconds),
+            max(0.1, settings.mail_worker_lease_seconds / 3),
+        ) as heartbeat:
+
+            def check() -> None:
+                heartbeat.check()
+                scoped.assert_sync_lease()
+
+            client = LeasedGmailClient(gmail_client, check)
+            return _process_leased_sync_job(
+                scoped, client, job, settings, claim_owner=claim_owner, http_client=http_client
+            )
+    except SyncLeaseLost:
+        logger.info("Sync lease lost job_id=%s", job_id)
+        return "lease_lost"
+    finally:
+        scoped.release_sync_lease()
+
+
+def _process_leased_sync_job(
+    repo: MailRepository,
+    gmail_client: GmailApiClient,
+    job: dict[str, Any],
+    settings: Settings,
+    *,
+    claim_owner: str,
+    http_client: httpx.Client | None = None,
+) -> str:
     """Execute a single claimed `mailbox_sync_jobs` entry."""
     job_id = str(job.get("_id") or job.get("id"))
     mailbox_account_id = str(job["mailbox_account_id"])
@@ -662,8 +715,12 @@ def process_sync_job(
             _run,
             http_client=http_client,
         )
-        repo.complete_sync_job(job_id, claim_owner)
-        return "completed"
+        completed = repo.complete_sync_job(
+            job_id, claim_owner, int(job.get("requested_generation", 0))
+        )
+        return "completed" if completed else "lease_lost"
+    except SyncLeaseLost:
+        raise
     except (GmailReauthRequiredError, GmailUnauthorizedError) as exc:
         logger.warning(
             "Mailbox %s requires reauth during %s: %s",
@@ -680,7 +737,12 @@ def process_sync_job(
         )
         repo.fail_sync_job(job_id, claim_owner, str(exc), dead_letter=True)
         return "needs_reauth"
-    except (GmailQuotaError, GmailTransientError, OAuthProviderError) as exc:
+    except (
+        GmailQuotaError,
+        GmailTransientError,
+        GmailHistoryExpiredError,
+        OAuthProviderError,
+    ) as exc:
         dead_letter = attempt_count >= _DEFAULT_MAX_SYNC_ATTEMPTS
         backoff = min(3600, 30 * (2 ** max(0, min(attempt_count - 1, 7))))
         retry_at = None if dead_letter else (_utcnow() + timedelta(seconds=backoff))
@@ -701,29 +763,6 @@ def process_sync_job(
         return "failed"
 
 
-def _update_send_status(
-    repo: MailRepository,
-    *,
-    send_job_id: str,
-    claim_owner: str,
-    status: str,
-    gmail_message_id: str | None = None,
-    gmail_thread_id: str | None = None,
-    error: str | None = None,
-    retry_at: datetime | None = None,
-) -> None:
-    _call_with_accepted_kwargs(
-        repo.update_send_job_status,
-        send_job_id,
-        status=status,
-        claim_owner=claim_owner,
-        gmail_message_id=gmail_message_id,
-        gmail_thread_id=gmail_thread_id,
-        error=error,
-        retry_at=retry_at,
-    )
-
-
 def _mark_send_succeeded(
     repo: MailRepository,
     gmail_client: GmailApiClient,
@@ -738,29 +777,17 @@ def _mark_send_succeeded(
     gmail_thread_id: str | None,
     reconciled: bool,
 ) -> str:
-    _update_send_status(
-        repo,
-        send_job_id=send_job_id,
+    updated = repo.update_send_job_status(
+        send_job_id,
         claim_owner=claim_owner,
         status="sent",
         gmail_message_id=gmail_message_id,
         gmail_thread_id=gmail_thread_id,
     )
-    try:
-        _sync_gmail_message(
-            repo,
-            gmail_client,
-            access_token,
-            mailbox_account_id,
-            user_id,
-            gmail_message_id,
-        )
-    except Exception:
-        logger.warning(
-            "Best-effort post-send sync failed for message %s; history sync will catch up",
-            gmail_message_id,
-            exc_info=True,
-        )
+    if not updated:
+        return "claim_lost"
+    # Let the mailbox coordinator materialize Sent, rather than racing sync writes here.
+    repo.enqueue_sync_job(mailbox_account_id, user_id, "history_sync")
 
     repo.emit_event(
         user_id,
@@ -786,194 +813,140 @@ def process_send_job(
     claim_owner: str,
     http_client: httpx.Client | None = None,
 ) -> str:
-    """Deliver or reconcile a single claimed `mail_send_jobs` entry."""
-    send_job_id = str(send_job.get("_id") or send_job.get("id"))
-    mailbox_account_id = str(send_job["mailbox_account_id"])
+    """Dispatch an immutable command once, then only reconcile uncertain outcomes."""
+    job_id = str(send_job.get("id") or send_job.get("_id"))
+    account_id = str(send_job["mailbox_account_id"])
     user_id = str(send_job["user_id"])
-    draft_id = str(send_job["draft_id"]) if send_job.get("draft_id") else None
-    attempt_count = int(send_job.get("attempt_count") or send_job.get("attempts") or 1)
-    rfc822_message_id = str(
-        send_job.get("rfc822_message_id") or make_deterministic_message_id(send_job_id)
-    )
-    gmail_thread_id = str(send_job["gmail_thread_id"]) if send_job.get("gmail_thread_id") else None
+    attempts = int(send_job.get("attempts") or 1)
+    uncertain = bool(send_job.get("dispatch_started") or send_job.get("needs_reconcile"))
 
-    def _run(access_token: str, tokens: dict[str, Any]) -> str:
-        # Before retrying after an earlier timeout/5xx, reconcile against Gmail Sent.
-        if attempt_count > 1 or bool(send_job.get("needs_reconcile")):
-            existing = gmail_client.search_sent_by_rfc822_msgid(access_token, rfc822_message_id)
-            if existing and existing.get("id"):
-                return _mark_send_succeeded(
-                    repo,
-                    gmail_client,
-                    access_token,
-                    send_job_id=send_job_id,
-                    claim_owner=claim_owner,
-                    mailbox_account_id=mailbox_account_id,
-                    user_id=user_id,
-                    draft_id=draft_id,
-                    gmail_message_id=str(existing["id"]),
-                    gmail_thread_id=(
-                        str(existing["threadId"]) if existing.get("threadId") else gmail_thread_id
-                    ),
-                    reconciled=True,
-                )
-
-        draft = repo.get_draft(draft_id, user_id) if draft_id else None
-        source = draft or send_job
-        draft_attachments = repo.list_draft_attachments(draft_id, user_id) if draft_id else []
-
-        with contextlib.ExitStack() as stack:
-            outgoing_attachments: list[dict[str, Any]] = []
-            for att in draft_attachments or ():
-                if not isinstance(att, dict):
-                    continue
-                file_id = att.get("gridfs_file_id") or att.get("file_id")
-                if not file_id:
-                    continue
-                stream = stack.enter_context(repo.open_attachment_blob(file_id))
-                outgoing_attachments.append(
-                    {
-                        "filename": att.get("filename") or "attachment",
-                        "mime_type": att.get("mime_type") or "application/octet-stream",
-                        "cid": att.get("cid"),
-                        "is_inline": bool(att.get("is_inline", False)),
-                        "stream": stream,
-                    }
-                )
-
-            raw_bytes = build_raw_rfc822(
-                from_email=source.get("from") or tokens.get("email") or "",
-                to=source.get("to") or (),
-                cc=source.get("cc") or (),
-                bcc=source.get("bcc") or (),
-                reply_to=source.get("reply_to"),
-                subject=str(source.get("subject") or ""),
-                text_body=source.get("text_body"),
-                html_body=source.get("html_body"),
-                message_id=rfc822_message_id,
-                in_reply_to=source.get("in_reply_to"),
-                references=source.get("references"),
-                attachments=outgoing_attachments,
-                message_id_seed=send_job_id,
-            )
-
-        target_thread_id = (
-            str(source["gmail_thread_id"]) if source.get("gmail_thread_id") else gmail_thread_id
+    def transition(status: str, *, retry: bool = False) -> str:
+        updated = repo.update_send_job_status(
+            job_id,
+            claim_owner=claim_owner,
+            status=status,
+            retry_at=(_utcnow() + timedelta(seconds=30 * min(attempts, 10))) if retry else None,
         )
+        if updated:
+            repo.emit_event(
+                user_id, account_id, "mail.send_status", {"job_id": job_id, "status": status}
+            )
+        return status if updated else "claim_lost"
+
+    raw_command = send_job.get("command")
+    if not raw_command:
+        # Only self-contained, never-dispatched legacy payloads can be converted.
+        legacy = send_job.get("payload") or {}
+        required = {"from", "to", "rfc822_message_id", "text_body", "html_body"}
+        if (
+            send_job.get("draft_id")
+            or legacy.get("attachment_ids")
+            or not required <= legacy.keys()
+        ):
+            return transition("delivery_unknown")
+        raw_command = {
+            key: value
+            for key, value in legacy.items()
+            if key not in {"payload_hash", "attachment_ids"}
+        }
         try:
-            sent_res = gmail_client.send_raw_message(
+            command = SendCommand.model_validate(raw_command)
+        except ValueError:
+            return transition("delivery_unknown")
+        if not repo.persist_send_command(job_id, claim_owner, command):
+            return "claim_lost"
+    else:
+        try:
+            command = SendCommand.model_validate(raw_command)
+        except ValueError:
+            return transition("delivery_unknown")
+
+    def reconcile(access_token: str) -> str:
+        found = gmail_client.search_sent_by_rfc822_msgid(access_token, command.rfc822_message_id)
+        if found and found.get("id"):
+            return _mark_send_succeeded(
+                repo,
+                gmail_client,
                 access_token,
-                raw_bytes,
-                thread_id=target_thread_id,
+                send_job_id=job_id,
+                claim_owner=claim_owner,
+                mailbox_account_id=account_id,
+                user_id=user_id,
+                draft_id=send_job.get("draft_id"),
+                gmail_message_id=str(found["id"]),
+                gmail_thread_id=found.get("threadId"),
+                reconciled=True,
+            )
+        return transition(
+            "delivery_unknown" if attempts >= _DEFAULT_MAX_SEND_ATTEMPTS else "reconciling",
+            retry=attempts < _DEFAULT_MAX_SEND_ATTEMPTS,
+        )
+
+    try:
+        access_token, _ = _get_valid_access_token(
+            repo, account_id, settings, http_client=http_client
+        )
+        if uncertain:
+            return reconcile(access_token)
+        with contextlib.ExitStack() as stack:
+            attachments = []
+            for attachment in command.attachments:
+                stream = stack.enter_context(repo.open_attachment_blob(attachment.gridfs_file_id))
+                attachments.append({**attachment.model_dump(), "stream": stream})
+            raw = build_raw_rfc822(
+                from_email=command.sender,
+                to=command.to,
+                cc=command.cc,
+                bcc=command.bcc,
+                subject=command.subject,
+                text_body=command.text_body,
+                html_body=command.html_body,
+                message_id=command.rfc822_message_id,
+                in_reply_to=command.in_reply_to,
+                references=command.references,
+                attachments=attachments,
+            )
+        if not repo.begin_send_dispatch(job_id, claim_owner):
+            return "claim_lost"
+        uncertain = True
+        try:
+            result = gmail_client.send_raw_message(
+                access_token, raw, thread_id=command.gmail_thread_id
             )
         except GmailTransientError:
-            # Reconcile immediately on timeout/5xx before scheduling any retry.
-            reconciled_msg = gmail_client.search_sent_by_rfc822_msgid(
-                access_token, rfc822_message_id
-            )
-            if reconciled_msg and reconciled_msg.get("id"):
-                return _mark_send_succeeded(
-                    repo,
-                    gmail_client,
-                    access_token,
-                    send_job_id=send_job_id,
-                    claim_owner=claim_owner,
-                    mailbox_account_id=mailbox_account_id,
-                    user_id=user_id,
-                    draft_id=draft_id,
-                    gmail_message_id=str(reconciled_msg["id"]),
-                    gmail_thread_id=(
-                        str(reconciled_msg["threadId"])
-                        if reconciled_msg.get("threadId")
-                        else target_thread_id
-                    ),
-                    reconciled=True,
-                )
-            raise
-
+            return reconcile(access_token)
+        if not result.get("id"):
+            return reconcile(access_token)
         return _mark_send_succeeded(
             repo,
             gmail_client,
             access_token,
-            send_job_id=send_job_id,
+            send_job_id=job_id,
             claim_owner=claim_owner,
-            mailbox_account_id=mailbox_account_id,
+            mailbox_account_id=account_id,
             user_id=user_id,
-            draft_id=draft_id,
-            gmail_message_id=str(sent_res.get("id") or ""),
-            gmail_thread_id=(
-                str(sent_res["threadId"]) if sent_res.get("threadId") else target_thread_id
-            ),
+            draft_id=send_job.get("draft_id"),
+            gmail_message_id=str(result["id"]),
+            gmail_thread_id=result.get("threadId"),
             reconciled=False,
         )
-
-    try:
-        return _execute_with_token_retry(
-            repo,
-            mailbox_account_id,
-            settings,
-            _run,
-            http_client=http_client,
-        )
-    except (GmailReauthRequiredError, GmailUnauthorizedError) as exc:
-        logger.warning(
-            "Mailbox %s requires reauth during send %s: %s",
-            mailbox_account_id,
-            send_job_id,
-            exc,
-        )
-        repo.mark_mailbox_needs_reauth(mailbox_account_id, "reauth_required", str(exc))
-        _update_send_status(
-            repo,
-            send_job_id=send_job_id,
-            claim_owner=claim_owner,
-            status="failed",
-            error=str(exc),
-        )
-        repo.emit_event(
-            user_id,
-            mailbox_account_id,
-            "mail.send_failed",
-            {"send_job_id": send_job_id, "draft_id": draft_id, "error": str(exc)},
-        )
-        return "needs_reauth"
-    except (GmailQuotaError, GmailTransientError, OAuthProviderError) as exc:
-        is_terminal = attempt_count >= _DEFAULT_MAX_SEND_ATTEMPTS
-        backoff = min(1800, 15 * (2 ** max(0, min(attempt_count - 1, 6))))
-        retry_at = None if is_terminal else (_utcnow() + timedelta(seconds=backoff))
-        _update_send_status(
-            repo,
-            send_job_id=send_job_id,
-            claim_owner=claim_owner,
-            status="failed" if is_terminal else "queued",
-            error=str(exc),
-            retry_at=retry_at,
-        )
-        if is_terminal:
-            repo.emit_event(
-                user_id,
-                mailbox_account_id,
-                "mail.send_failed",
-                {"send_job_id": send_job_id, "draft_id": draft_id, "error": str(exc)},
+    except (GmailReauthRequiredError, GmailUnauthorizedError):
+        repo.mark_mailbox_needs_reauth(account_id, "reauth_required", "Reconnect required")
+        return transition("delivery_unknown" if uncertain else "failed")
+    except (GmailQuotaError, GmailTransientError, OAuthProviderError):
+        if uncertain:
+            return transition(
+                "delivery_unknown" if attempts >= _DEFAULT_MAX_SEND_ATTEMPTS else "reconciling",
+                retry=attempts < _DEFAULT_MAX_SEND_ATTEMPTS,
             )
-            return "failed"
-        return "retry"
-    except (GmailBadRequestError, Exception) as exc:
-        logger.exception("Permanent failure for send job %s", send_job_id)
-        _update_send_status(
-            repo,
-            send_job_id=send_job_id,
-            claim_owner=claim_owner,
-            status="failed",
-            error=str(exc),
+        return transition(
+            "failed" if attempts >= _DEFAULT_MAX_SEND_ATTEMPTS else "queued",
+            retry=attempts < _DEFAULT_MAX_SEND_ATTEMPTS,
         )
-        repo.emit_event(
-            user_id,
-            mailbox_account_id,
-            "mail.send_failed",
-            {"send_job_id": send_job_id, "draft_id": draft_id, "error": str(exc)},
-        )
-        return "failed"
+    except Exception:
+        # Do not log provider bodies, message content, or credential-bearing errors.
+        logger.warning("Send processing failed job_id=%s uncertain=%s", job_id, uncertain)
+        return transition("delivery_unknown" if uncertain else "failed")
 
 
 def run_periodic_maintenance(repo: MailRepository, settings: Settings) -> dict[str, int]:
@@ -1023,6 +996,7 @@ def run_periodic_maintenance(repo: MailRepository, settings: Settings) -> dict[s
             reconcile_enqueued += 1
 
     blobs_deleted = int(repo.delete_expired_incoming_blobs() or 0)
+    blobs_deleted += repo.cleanup_send_attachments()
     return {
         "watch_enqueued": watch_enqueued,
         "reconcile_enqueued": reconcile_enqueued,
@@ -1039,6 +1013,7 @@ def process_mail_worker_once(
     http_client: httpx.Client | None = None,
     max_jobs_per_tick: int = 10,
     run_maintenance: bool = True,
+    lane: str = "both",
 ) -> dict[str, int]:
     """Process one polling cycle of sync jobs, send jobs, and optional maintenance."""
     owner = claim_owner or make_claim_owner()
@@ -1055,7 +1030,7 @@ def process_mail_worker_once(
         maint = run_periodic_maintenance(repo, settings)
         counts.update(maint)
 
-    for _ in range(max_jobs_per_tick):
+    for _ in range(max_jobs_per_tick if lane != "send" else 0):
         sync_job = repo.claim_next_sync_job(owner, lease_seconds)
         if not sync_job:
             break
@@ -1064,12 +1039,12 @@ def process_mail_worker_once(
             gmail_client,
             sync_job,
             settings,
-            claim_owner=owner,
+            claim_owner=sync_job["lease_owner"],
             http_client=http_client,
         )
         counts["sync_processed"] += 1
 
-    for _ in range(max_jobs_per_tick):
+    for _ in range(max_jobs_per_tick if lane != "sync" else 0):
         send_job = repo.claim_due_send_job(owner, lease_seconds)
         if not send_job:
             break
@@ -1078,7 +1053,7 @@ def process_mail_worker_once(
             gmail_client,
             send_job,
             settings,
-            claim_owner=owner,
+            claim_owner=send_job["lease_owner"],
             http_client=http_client,
         )
         counts["send_processed"] += 1
@@ -1094,6 +1069,7 @@ def run_worker_loop(
     stop_event: threading.Event | None = None,
     max_iterations: int | None = None,
     http_client: httpx.Client | None = None,
+    lane: str = "both",
 ) -> None:
     """Run the mail sync/send worker loop until stop_event or max_iterations."""
     shutdown = stop_event or threading.Event()
@@ -1113,7 +1089,8 @@ def run_worker_loop(
                 settings,
                 claim_owner=claim_owner,
                 http_client=http_client,
-                run_maintenance=should_maintain,
+                run_maintenance=should_maintain and lane != "send",
+                lane=lane,
             )
             if should_maintain:
                 last_maintenance_at = now_mono
@@ -1170,6 +1147,23 @@ def main() -> None:
     gmail_client = GmailApiClient()
     http_client = httpx.Client(timeout=15.0)
 
+    def send_loop() -> None:
+        send_client = GmailApiClient()
+        with httpx.Client(timeout=15.0) as send_http:
+            try:
+                run_worker_loop(
+                    repo,
+                    send_client,
+                    settings,
+                    stop_event=stop_event,
+                    http_client=send_http,
+                    lane="send",
+                )
+            finally:
+                send_client.close()
+
+    sender = threading.Thread(target=send_loop, name="mailox-sender", daemon=True)
+    sender.start()
     try:
         run_worker_loop(
             repo,
@@ -1177,8 +1171,11 @@ def main() -> None:
             settings,
             stop_event=stop_event,
             http_client=http_client,
+            lane="sync",
         )
     finally:
+        stop_event.set()
+        sender.join(timeout=30)
         http_client.close()
         gmail_client.close()
         close_mongo_client(mongo_client)

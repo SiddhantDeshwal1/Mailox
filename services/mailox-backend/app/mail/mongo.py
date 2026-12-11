@@ -74,6 +74,17 @@ def check_mongo_health(db: Any | None) -> bool:
 
 def ensure_default_mail_indexes(db: Any) -> None:
     """Create required MongoDB indexes for mailbox sync, threads, messages, and events."""
+    db["mail_send_jobs"].create_index(
+        [("attachments_expire_at", ASCENDING)], name="mail_send_jobs_attachment_expiry_idx"
+    )
+    db["mail_send_jobs"].create_index(
+        [("command.attachments.gridfs_file_id", ASCENDING)],
+        name="mail_send_jobs_snapshot_blob_idx",
+    )
+    db["mail_attachment_blobs.files"].create_index(
+        [("metadata.send_snapshot", ASCENDING), ("uploadDate", ASCENDING)],
+        name="mail_attachment_blobs_snapshot_age_idx",
+    )
     db["mailbox_accounts"].create_index(
         [("user_id", ASCENDING), ("email_lower", ASCENDING)],
         unique=True,

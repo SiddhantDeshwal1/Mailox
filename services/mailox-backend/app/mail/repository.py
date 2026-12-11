@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import binascii
 import contextlib
+import hashlib
 import json
 import re
 import uuid
@@ -17,6 +18,8 @@ from gridfs.errors import NoFile
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
+from app.mail.commands import SendAttachment, SendCommand
+from app.mail.coordination import SyncLeaseLost
 from app.mail.crypto import AesGcmTokenCipher
 
 _CATEGORY_LABEL_MAP: dict[str, str] = {
@@ -317,6 +320,7 @@ class MailRepository:
         self._db = db
         self._gridfs_bucket = gridfs_bucket
         self._cipher = cipher
+        self._sync_lease: dict[str, Any] | None = None
 
     def _require_cipher(self) -> AesGcmTokenCipher:
         if self._cipher is None:
@@ -815,6 +819,11 @@ class MailRepository:
         was_default = bool(account.get("is_default_sender", account.get("is_primary", False)))
 
         if self._gridfs_bucket is not None:
+            for job in self._db["mail_send_jobs"].find(
+                {"user_id": user_id, "mailbox_account_id": mailbox_account_id}
+            ):
+                for attachment in (job.get("command") or {}).get("attachments", []):
+                    self.delete_attachment_blob(attachment["gridfs_file_id"])
             for coll_name in (
                 "mail_incoming_attachments",
                 "mail_draft_attachments",
@@ -964,6 +973,108 @@ class MailRepository:
     # Sync State & Sync Jobs
     # ------------------------------------------------------------------
 
+    def acquire_sync_lease(
+        self,
+        account_id: str,
+        user_id: str,
+        owner: str,
+        seconds: int,
+        *,
+        now: datetime | None = None,
+    ) -> dict[str, Any] | None:
+        now = now or _utcnow()
+        self._db["mailbox_sync_state"].update_one(
+            {"_id": account_id},
+            {
+                "$setOnInsert": {
+                    "mailbox_account_id": account_id,
+                    "user_id": user_id,
+                    "sync_generation": 0,
+                }
+            },
+            upsert=True,
+        )
+        lease = self._db["mailbox_sync_state"].find_one_and_update(
+            {
+                "_id": account_id,
+                "user_id": user_id,
+                "$or": [{"sync_owner": None}, {"sync_expires_at": {"$lte": now}}],
+            },
+            {
+                "$set": {"sync_owner": owner, "sync_expires_at": now + timedelta(seconds=seconds)},
+                "$inc": {"sync_generation": 1},
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        return lease
+
+    def with_sync_lease(self, lease: dict[str, Any]) -> MailRepository:
+        scoped = MailRepository(self._db, self._gridfs_bucket, self._cipher)
+        scoped._sync_lease = lease
+        return scoped
+
+    def _lease_filter(self, *, now: datetime | None = None) -> dict[str, Any]:
+        lease = self._sync_lease
+        if lease is None:
+            return {}
+        return {
+            "_id": lease["_id"],
+            "sync_owner": lease["sync_owner"],
+            "sync_generation": lease["sync_generation"],
+            "sync_expires_at": {"$gt": now or _utcnow()},
+        }
+
+    def assert_sync_lease(self) -> None:
+        if (
+            self._sync_lease
+            and self._db["mailbox_sync_state"].find_one(self._lease_filter()) is None
+        ):
+            raise SyncLeaseLost("Mailbox ownership expired")
+
+    def _document_generation_filter(self) -> dict[str, Any]:
+        self.assert_sync_lease()
+        if not self._sync_lease:
+            return {}
+        return {
+            "$or": [
+                {"sync_generation": {"$exists": False}},
+                {"sync_generation": {"$lte": self._sync_lease["sync_generation"]}},
+            ]
+        }
+
+    def _document_generation(self) -> dict[str, int]:
+        return {"sync_generation": self._sync_lease["sync_generation"]} if self._sync_lease else {}
+
+    def renew_sync_lease(self, job_id: str, seconds: int) -> bool:
+        now = _utcnow()
+        until = now + timedelta(seconds=seconds)
+        lease = self._sync_lease
+        assert lease is not None
+        renewed = self._db["mailbox_sync_state"].find_one_and_update(
+            self._lease_filter(now=now),
+            {"$set": {"sync_expires_at": until}},
+            return_document=ReturnDocument.AFTER,
+        )
+        if renewed is None:
+            return False
+        job = self._db["mail_sync_jobs"].find_one_and_update(
+            {
+                "id": job_id,
+                "lease_owner": lease["sync_owner"],
+                "status": "running",
+                "lease_expires_at": {"$gt": now},
+            },
+            {"$set": {"lease_expires_at": until}},
+            return_document=ReturnDocument.AFTER,
+        )
+        return job is not None
+
+    def release_sync_lease(self) -> None:
+        if self._sync_lease:
+            self._db["mailbox_sync_state"].update_one(
+                self._lease_filter(), {"$set": {"sync_owner": None, "sync_expires_at": _utcnow()}}
+            )
+
     def get_sync_state(
         self,
         first: str,
@@ -996,6 +1107,7 @@ class MailRepository:
         clear_error: bool = False,
     ) -> dict[str, Any]:
         """Update mailbox sync state, preserving older numeric `history_id` when requested."""
+        self.assert_sync_lease()
         user_id, mailbox_account_id = self._resolve_mailbox_and_user(first, second)
         now = _utcnow()
         existing = self._db["mailbox_sync_state"].find_one(
@@ -1032,7 +1144,7 @@ class MailRepository:
             updates["last_error"] = last_error
 
         doc = self._db["mailbox_sync_state"].find_one_and_update(
-            {"user_id": user_id, "mailbox_account_id": mailbox_account_id},
+            {"user_id": user_id, "mailbox_account_id": mailbox_account_id, **self._lease_filter()},
             {
                 "$set": updates,
                 "$setOnInsert": {
@@ -1042,9 +1154,11 @@ class MailRepository:
                     "created_at": now,
                 },
             },
-            upsert=True,
+            upsert=self._sync_lease is None,
             return_document=ReturnDocument.AFTER,
         )
+        if doc is None and self._sync_lease:
+            raise SyncLeaseLost("Checkpoint rejected")
         return _strip_id(doc) or {}
 
     def enqueue_sync_job(
@@ -1088,6 +1202,7 @@ class MailRepository:
             "priority": priority,
             "payload": job_payload,
             "attempts": 0,
+            "requested_generation": 1,
             "max_attempts": max_attempts,
             "run_after": effective_run_after,
             "next_attempt_at": effective_run_after,
@@ -1103,49 +1218,28 @@ class MailRepository:
             self._db["mail_sync_jobs"].insert_one(new_doc)
             return _strip_id(new_doc) or {}
         except DuplicateKeyError:
-            existing = self._db["mail_sync_jobs"].find_one(
+            # Atomically mark additional work, even when the current job is running.
+            existing = self._db["mail_sync_jobs"].find_one_and_update(
                 {
-                    "user_id": resolved_user_id,
-                    "$or": [
-                        {"mailbox_account_id": resolved_mailbox_id},
-                        {"account_id": resolved_mailbox_id},
-                    ],
+                    "mailbox_account_id": resolved_mailbox_id,
                     "job_type": resolved_job_type,
                     "status": {"$in": ["pending", "running"]},
-                }
+                },
+                {"$inc": {"requested_generation": 1}, "$set": {"updated_at": now}},
+                return_document=ReturnDocument.AFTER,
             )
-            if existing is None:
-                raise
-            if existing.get("status") == "pending":
-                merged_payload = dict(existing.get("payload") or {})
-                for key, value in job_payload.items():
-                    if key == "history_id" and key in merged_payload:
-                        merged_payload[key] = _pick_older_history_id(
-                            str(merged_payload[key]), str(value)
-                        )
-                    else:
-                        merged_payload[key] = value
-                existing_run_after = existing.get("run_after") or existing.get("next_attempt_at")
-                next_run_after = (
-                    min(_ensure_utc(existing_run_after), effective_run_after)
-                    if isinstance(existing_run_after, datetime)
-                    else effective_run_after
-                )
-                updated = self._db["mail_sync_jobs"].find_one_and_update(
-                    {"_id": existing["_id"], "status": "pending"},
-                    {
-                        "$set": {
-                            "payload": merged_payload,
-                            "run_after": next_run_after,
-                            "next_attempt_at": next_run_after,
-                            "priority": max(int(existing.get("priority", 0)), priority),
-                            "updated_at": now,
-                        }
-                    },
-                    return_document=ReturnDocument.AFTER,
-                )
-                return _strip_id(updated or existing) or {}
-            return _strip_id(existing) or {}
+            if existing is not None:
+                return _strip_id(existing) or {}
+            # Completion raced with insertion. A new job is now permitted by the unique index.
+            return self.enqueue_sync_job(
+                user_id=resolved_user_id,
+                mailbox_account_id=resolved_mailbox_id,
+                job_type=resolved_job_type,
+                payload=job_payload,
+                run_after=run_after,
+                priority=priority,
+                max_attempts=max_attempts,
+            )
 
     def claim_next_sync_job(
         self,
@@ -1155,6 +1249,7 @@ class MailRepository:
         now: datetime | None = None,
     ) -> dict[str, Any] | None:
         """Atomically lease the highest-priority due or expired-lease sync job."""
+        worker_id = f"{worker_id}:{uuid.uuid4().hex}"
         current_time = _ensure_utc(now) if now is not None else _utcnow()
         lease_until = current_time + timedelta(seconds=lease_seconds)
         job = self._db["mail_sync_jobs"].find_one_and_update(
@@ -1173,7 +1268,7 @@ class MailRepository:
                     "lease_expires_at": lease_until,
                     "updated_at": current_time,
                 },
-                "$inc": {"attempts": 1},
+                "$inc": {"attempts": 1, "requested_generation": 0},
             },
             sort=[("priority", DESCENDING), ("run_after", ASCENDING), ("created_at", ASCENDING)],
             return_document=ReturnDocument.AFTER,
@@ -1193,14 +1288,42 @@ class MailRepository:
             )
         return normalized
 
-    def complete_sync_job(self, job_id: str, worker_id: str | None = None) -> bool:
-        """Mark a leased sync job as completed."""
+    def defer_busy_sync_job(self, job_id: str, owner: str) -> None:
+        """Mailbox contention does not consume the provider retry budget."""
         now = _utcnow()
-        query: dict[str, Any] = {"$or": [{"id": job_id}, {"_id": job_id}]}
-        if worker_id is not None:
-            query["$and"] = [{"$or": [{"lease_owner": worker_id}, {"claim_owner": worker_id}]}]
-        result = self._db["mail_sync_jobs"].update_one(
-            query,
+        retry_at = now + timedelta(seconds=5)
+        self._db["mail_sync_jobs"].update_one(
+            {
+                "id": job_id,
+                "lease_owner": owner,
+                "status": "running",
+                "lease_expires_at": {"$gt": now},
+            },
+            {
+                "$set": {
+                    "status": "pending",
+                    "run_after": retry_at,
+                    "next_attempt_at": retry_at,
+                    "lease_owner": None,
+                    "claim_owner": None,
+                    "lease_expires_at": None,
+                },
+                "$inc": {"attempts": -1},
+            },
+        )
+
+    def complete_sync_job(self, job_id: str, worker_id: str, generation: int = 1) -> bool:
+        """Complete only the captured generation; newer notifications remain pending."""
+        self.assert_sync_lease()
+        now = _utcnow()
+        query = {
+            "id": job_id,
+            "lease_owner": worker_id,
+            "status": "running",
+            "lease_expires_at": {"$gt": now},
+        }
+        result = self._db["mail_sync_jobs"].find_one_and_update(
+            {**query, "requested_generation": generation},
             {
                 "$set": {
                     "status": "completed",
@@ -1208,11 +1331,28 @@ class MailRepository:
                     "lease_owner": None,
                     "claim_owner": None,
                     "lease_expires_at": None,
-                    "updated_at": now,
                 }
             },
+            return_document=ReturnDocument.AFTER,
         )
-        return bool(result.modified_count > 0)
+        if result is not None:
+            return True
+        result = self._db["mail_sync_jobs"].find_one_and_update(
+            query,
+            {
+                "$set": {
+                    "status": "pending",
+                    "lease_owner": None,
+                    "claim_owner": None,
+                    "lease_expires_at": None,
+                    "run_after": now,
+                    "next_attempt_at": now,
+                    "attempts": 0,
+                }
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+        return result is not None
 
     def fail_sync_job(
         self,
@@ -1228,7 +1368,9 @@ class MailRepository:
         now = _utcnow()
         query: dict[str, Any] = {"$or": [{"id": job_id}, {"_id": job_id}]}
         if worker_id is not None:
-            query["$and"] = [{"$or": [{"lease_owner": worker_id}, {"claim_owner": worker_id}]}]
+            query.update(
+                {"lease_owner": worker_id, "status": "running", "lease_expires_at": {"$gt": now}}
+            )
         existing = self._db["mail_sync_jobs"].find_one(query)
         if existing is None:
             return None
@@ -1349,6 +1491,7 @@ class MailRepository:
         mailbox_account_id: str,
         thread_id: str,
     ) -> dict[str, Any] | None:
+        self.assert_sync_lease()
         msgs = list(
             self._db["mail_messages"]
             .find(
@@ -1356,13 +1499,19 @@ class MailRepository:
                     "user_id": user_id,
                     "mailbox_account_id": mailbox_account_id,
                     "thread_id": thread_id,
+                    "is_deleted": {"$ne": True},
                 }
             )
             .sort([("internal_date", ASCENDING), ("id", ASCENDING)])
         )
         if not msgs:
             self._db["mail_threads"].delete_one(
-                {"user_id": user_id, "mailbox_account_id": mailbox_account_id, "id": thread_id}
+                {
+                    "user_id": user_id,
+                    "mailbox_account_id": mailbox_account_id,
+                    "id": thread_id,
+                    **self._document_generation_filter(),
+                }
             )
             return None
 
@@ -1423,9 +1572,15 @@ class MailRepository:
         last_message_at = _ensure_utc(latest.get("internal_date") or now)
 
         updated = self._db["mail_threads"].find_one_and_update(
-            {"user_id": user_id, "mailbox_account_id": mailbox_account_id, "id": thread_id},
+            {
+                "user_id": user_id,
+                "mailbox_account_id": mailbox_account_id,
+                "id": thread_id,
+                **self._document_generation_filter(),
+            },
             {
                 "$set": {
+                    **self._document_generation(),
                     "subject": subject,
                     "snippet": str(latest.get("snippet") or ""),
                     "participants": participants,
@@ -1471,6 +1626,7 @@ class MailRepository:
         else:
             raise ValueError("Invalid arguments to upsert_message_and_thread")
 
+        self.assert_sync_lease()
         now = _utcnow()
         ext_message_id = str(
             msg_in.get("external_message_id") or msg_in.get("gmail_message_id") or ""
@@ -1481,6 +1637,11 @@ class MailRepository:
         if not ext_message_id:
             raise ValueError("external_message_id / gmail_message_id is required")
 
+        previous = self._db["mail_messages"].find_one(
+            {"mailbox_account_id": resolved_mailbox_id, "external_message_id": ext_message_id}
+        )
+        if previous and previous.get("is_deleted"):
+            return {"message": _strip_id(previous), "thread": None}
         new_thread_uuid = str(uuid.uuid4())
         thread_doc = self._db["mail_threads"].find_one_and_update(
             {"mailbox_account_id": resolved_mailbox_id, "external_thread_id": ext_thread_id},
@@ -1523,6 +1684,8 @@ class MailRepository:
         internet_msg_id = msg_in.get("internet_message_id") or msg_in.get("rfc822_message_id")
 
         msg_fields: dict[str, Any] = {
+            **self._document_generation(),
+            "is_deleted": False,
             "user_id": resolved_user_id,
             "mailbox_account_id": resolved_mailbox_id,
             "account_id": resolved_mailbox_id,
@@ -1560,7 +1723,12 @@ class MailRepository:
 
         new_msg_uuid = str(uuid.uuid4())
         upserted_msg = self._db["mail_messages"].find_one_and_update(
-            {"mailbox_account_id": resolved_mailbox_id, "external_message_id": ext_message_id},
+            {
+                "mailbox_account_id": resolved_mailbox_id,
+                "external_message_id": ext_message_id,
+                "is_deleted": {"$ne": True},
+                **self._document_generation_filter(),
+            },
             {
                 "$set": msg_fields,
                 "$setOnInsert": {
@@ -1582,44 +1750,45 @@ class MailRepository:
         }
 
     def delete_message(self, mailbox_account_id: str, external_message_id: str) -> bool:
-        """Delete a synced message by `(mailbox_account_id, external_message_id)`."""
+        self.assert_sync_lease()
         existing = self._db["mail_messages"].find_one(
-            {
-                "mailbox_account_id": mailbox_account_id,
-                "external_message_id": external_message_id,
-            }
+            {"mailbox_account_id": mailbox_account_id, "external_message_id": external_message_id}
         )
-        if existing is None:
+        user_id = (existing or {}).get("user_id") or (self._sync_lease or {}).get("user_id")
+        if not user_id:
             return False
         return self.delete_message_and_recompute_thread(
-            str(existing["user_id"]), mailbox_account_id, external_message_id
+            user_id, mailbox_account_id, external_message_id
         )
 
     def delete_message_and_recompute_thread(
-        self,
-        user_id: str,
-        mailbox_account_id: str,
-        external_message_id: str,
+        self, user_id: str, mailbox_account_id: str, external_message_id: str
     ) -> bool:
-        """Delete a synced message by external ID and recompute/prune its parent thread."""
-        existing = self._db["mail_messages"].find_one(
-            {
-                "user_id": user_id,
-                "mailbox_account_id": mailbox_account_id,
-                "external_message_id": external_message_id,
-            }
-        )
-        if existing is None:
-            return False
-        thread_id = str(existing["thread_id"])
-        self._db["mail_messages"].delete_one(
-            {
-                "user_id": user_id,
-                "mailbox_account_id": mailbox_account_id,
-                "external_message_id": external_message_id,
-            }
-        )
-        self._recompute_thread_summary(user_id, mailbox_account_id, thread_id)
+        self.assert_sync_lease()
+        query = {
+            "user_id": user_id,
+            "mailbox_account_id": mailbox_account_id,
+            "external_message_id": external_message_id,
+            **self._document_generation_filter(),
+        }
+        existing = self._db["mail_messages"].find_one(query)
+        try:
+            self._db["mail_messages"].update_one(
+                query,
+                {
+                    "$set": {
+                        "is_deleted": True,
+                        "updated_at": _utcnow(),
+                        **self._document_generation(),
+                    },
+                    "$setOnInsert": {"_id": str(uuid.uuid4())},
+                },
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            raise SyncLeaseLost("Newer message state already exists") from None
+        if existing and existing.get("thread_id"):
+            self._recompute_thread_summary(user_id, mailbox_account_id, existing["thread_id"])
         return True
 
     def _compute_unread_counts(
@@ -1752,7 +1921,7 @@ class MailRepository:
             return None
         messages = _strip_ids(
             self._db["mail_messages"]
-            .find({"user_id": user_id, "thread_id": thread_id})
+            .find({"user_id": user_id, "thread_id": thread_id, "is_deleted": {"$ne": True}})
             .sort([("internal_date", ASCENDING), ("id", ASCENDING)])
         )
         return {
@@ -2341,6 +2510,88 @@ class MailRepository:
                     item["gridfs_file_id"] = item["gridfs_id"]
         return items
 
+    def accept_send_command(
+        self,
+        *,
+        command: SendCommand,
+        attachments: list[dict[str, Any]],
+        payload_hash: str,
+        **job_fields: Any,
+    ) -> dict[str, Any]:
+        """Copy attachments before acceptance; accepted jobs own their bytes."""
+        copies: list[SendAttachment] = []
+        accepted = False
+        acceptance_known = False
+        try:
+            for attachment in attachments:
+                source_id = attachment.get("gridfs_file_id") or attachment.get("gridfs_id")
+                with self.open_attachment_blob(source_id) as source:
+                    content = source.read()
+                digest = hashlib.sha256(content).hexdigest()
+                if attachment.get("sha256") and attachment["sha256"] != digest:
+                    raise MailRepositoryError("ATTACHMENT_CHANGED", "Attachment content changed")
+                file_id = self.store_attachment_blob(
+                    filename=attachment["filename"],
+                    content=content,
+                    content_type=attachment.get("mime_type", "application/octet-stream"),
+                    metadata={
+                        "user_id": job_fields["user_id"],
+                        "mailbox_account_id": job_fields["mailbox_account_id"],
+                        "send_snapshot": True,
+                    },
+                )
+                copies.append(
+                    SendAttachment(
+                        gridfs_file_id=file_id,
+                        filename=attachment["filename"],
+                        mime_type=attachment.get("mime_type", "application/octet-stream"),
+                        sha256=digest,
+                        cid=attachment.get("cid"),
+                        is_inline=bool(attachment.get("is_inline")),
+                    )
+                )
+            command = command.model_copy(update={"attachments": tuple(copies)})
+            payload = {
+                **command.model_dump(mode="json", by_alias=True),
+                "payload_hash": payload_hash,
+            }
+            job = self.create_send_job(payload=payload, command=command, **job_fields)
+            acceptance_known = True
+            accepted = job.get("command", {}).get("rfc822_message_id") == command.rfc822_message_id
+            return job
+        finally:
+            if acceptance_known and not accepted:
+                for attachment in copies:
+                    self.delete_attachment_blob(attachment.gridfs_file_id)
+
+    def cleanup_send_attachments(self, *, now: datetime | None = None) -> int:
+        """Only terminal jobs get a retention deadline; uncertain deliveries remain intact."""
+        now = now or _utcnow()
+        deleted = 0
+        for job in self._db["mail_send_jobs"].find({"attachments_expire_at": {"$lte": now}}):
+            if job.get("attachments_cleaned"):
+                continue
+            for attachment in (job.get("command") or {}).get("attachments", []):
+                deleted += int(self.delete_attachment_blob(attachment["gridfs_file_id"]))
+            self._db["mail_send_jobs"].update_one(
+                {"_id": job["_id"]}, {"$set": {"attachments_cleaned": True}}
+            )
+        # A process can die between copying a blob and accepting its job. Only remove
+        # old snapshots that are unreferenced; an uncertain insert may have committed.
+        if self._gridfs_bucket is not None:
+            files = self._db["mail_attachment_blobs.files"].find(
+                {"metadata.send_snapshot": True, "uploadDate": {"$lte": now - timedelta(days=1)}}
+            )
+            for blob in files:
+                if (
+                    self._db["mail_send_jobs"].find_one(
+                        {"command.attachments.gridfs_file_id": str(blob["_id"])}
+                    )
+                    is None
+                ):
+                    deleted += int(self.delete_attachment_blob(blob["_id"]))
+        return deleted
+
     def create_send_job(
         self,
         *,
@@ -2348,6 +2599,7 @@ class MailRepository:
         mailbox_account_id: str,
         idempotency_key: str,
         payload: dict[str, Any],
+        command: SendCommand | None = None,
         draft_id: str | None = None,
         status: str = "undo_pending",
         send_at: datetime | None = None,
@@ -2373,6 +2625,7 @@ class MailRepository:
             "send_after": effective_send_at,
             "undo_expires_at": effective_undo_until,
             "payload": dict(payload),
+            "command": command.model_dump(mode="json", by_alias=True) if command else None,
             "attempts": 0,
             "max_attempts": max_attempts,
             "lease_owner": None,
@@ -2394,6 +2647,10 @@ class MailRepository:
             )
             if existing is None:
                 raise
+            if (existing.get("payload") or {}).get("payload_hash") != payload.get("payload_hash"):
+                raise MailRepositoryError(
+                    "IDEMPOTENCY_CONFLICT", "Key already used with different content"
+                ) from None
             return _strip_id(existing) or {}
 
     def cancel_send_job(self, user_id: str, send_job_id: str) -> dict[str, Any]:
@@ -2409,6 +2666,7 @@ class MailRepository:
                 "$set": {
                     "status": "cancelled",
                     "cancelled_at": now,
+                    "attachments_expire_at": now + timedelta(days=7),
                     "updated_at": now,
                 }
             },
@@ -2454,9 +2712,10 @@ class MailRepository:
         now: datetime | None = None,
     ) -> dict[str, Any] | None:
         """Atomically lease the earliest due send job or expired-lease sending job."""
+        worker_id = f"{worker_id}:{uuid.uuid4().hex}"
         current_time = _ensure_utc(now) if now is not None else _utcnow()
         lease_until = current_time + timedelta(seconds=lease_seconds)
-        due_statuses = ["undo_pending", "scheduled", "queued"]
+        due_statuses = ["undo_pending", "scheduled", "queued", "reconciling"]
         job = self._db["mail_send_jobs"].find_one_and_update(
             {
                 "$or": [
@@ -2476,11 +2735,28 @@ class MailRepository:
                 "$inc": {"attempts": 1},
             },
             sort=[("send_at", ASCENDING), ("send_after", ASCENDING), ("created_at", ASCENDING)],
-            return_document=ReturnDocument.AFTER,
+            return_document=ReturnDocument.BEFORE,
         )
         if job is None:
             return None
         normalized = _strip_id(job) or {}
+        # Preserve uncertainty from expired in-flight claims, including legacy jobs
+        # written before the dispatch marker existed.
+        normalized.update(
+            {
+                "status": "sending",
+                "lease_owner": worker_id,
+                "claim_owner": worker_id,
+                "lease_expires_at": lease_until,
+                "attempts": int(job.get("attempts") or 0) + 1,
+                "needs_reconcile": bool(
+                    job.get("needs_reconcile")
+                    or job.get("dispatch_started")
+                    or job.get("status") in {"sending", "reconciling"}
+                    or (not job.get("command") and job.get("attempts"))
+                ),
+            }
+        )
         if "id" not in normalized:
             normalized["id"] = str(job["_id"])
         if "mailbox_account_id" not in normalized and "account_id" in normalized:
@@ -2490,6 +2766,32 @@ class MailRepository:
         if "text_body" not in normalized and "body_text" in normalized:
             normalized["text_body"] = normalized["body_text"]
         return normalized
+
+    def persist_send_command(self, job_id: str, owner: str, command: SendCommand) -> bool:
+        result = self._db["mail_send_jobs"].update_one(
+            {
+                "id": job_id,
+                "lease_owner": owner,
+                "status": "sending",
+                "lease_expires_at": {"$gt": _utcnow()},
+            },
+            {"$set": {"command": command.model_dump(mode="json", by_alias=True)}},
+        )
+        return bool(result.modified_count)
+
+    def begin_send_dispatch(self, job_id: str, owner: str) -> bool:
+        """Persist uncertainty BEFORE the only provider dispatch for this command."""
+        result = self._db["mail_send_jobs"].update_one(
+            {
+                "id": job_id,
+                "status": "sending",
+                "lease_owner": owner,
+                "lease_expires_at": {"$gt": _utcnow()},
+                "dispatch_started": {"$ne": True},
+            },
+            {"$set": {"dispatch_started": True, "needs_reconcile": True}},
+        )
+        return bool(result.modified_count)
 
     def update_send_job_status(
         self,
@@ -2512,7 +2814,9 @@ class MailRepository:
         query: dict[str, Any] = {"$or": [{"id": send_job_id}, {"_id": send_job_id}]}
         owner = worker_id or claim_owner
         if owner is not None:
-            query["$and"] = [{"$or": [{"lease_owner": owner}, {"claim_owner": owner}]}]
+            query.update(
+                {"lease_owner": owner, "status": "sending", "lease_expires_at": {"$gt": now}}
+            )
 
         resolved_msg_id = external_message_id or gmail_message_id
         resolved_thread_id = external_thread_id or gmail_thread_id
@@ -2526,6 +2830,10 @@ class MailRepository:
             "lease_expires_at": None,
             "updated_at": now,
         }
+        if status in {"sent", "failed", "cancelled"}:
+            updates["attachments_expire_at"] = now + timedelta(days=7)
+        if status in {"reconciling", "delivery_unknown"}:
+            updates["needs_reconcile"] = True
         if status == "sent":
             updates["sent_at"] = now
             updates["last_error"] = None
@@ -2718,6 +3026,12 @@ class MailRepository:
             "send_jobs_pending": send_jobs_pending,
             "send_jobs_sending": send_jobs_sending,
             "send_jobs_failed": send_jobs_failed,
+            "send_jobs_reconciling": self._db["mail_send_jobs"].count_documents(
+                {"status": "reconciling"}
+            ),
+            "send_jobs_delivery_unknown": self._db["mail_send_jobs"].count_documents(
+                {"status": "delivery_unknown"}
+            ),
             "oldest_pending_sync_job_lag_seconds": round(oldest_sync_lag, 3),
             "oldest_due_send_job_lag_seconds": round(oldest_send_lag, 3),
         }

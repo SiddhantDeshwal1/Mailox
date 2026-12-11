@@ -10,6 +10,7 @@ import logging
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
+from email.utils import formataddr, parseaddr
 from typing import Any, Literal
 from urllib.parse import quote
 
@@ -38,6 +39,7 @@ from app.mail import gmail_client
 from app.mail import oauth as mail_oauth
 from app.mail import pubsub as mail_pubsub
 from app.mail import sse as mail_sse
+from app.mail.commands import SendCommand
 from app.mail.crypto import AesGcmTokenCipher, TokenCipherConfigError
 from app.mail.mongo import create_gridfs_bucket
 from app.mail.repository import (
@@ -897,9 +899,8 @@ async def google_pubsub_webhook(
         existing_evt = mongo_db["mail_webhook_events"].find_one({"id": message_id})
         if existing_evt is None:
             existing_evt = mongo_db["mail_webhook_events"].find_one({"_id": message_id})
-        if existing_evt is not None:
+        if existing_evt is not None and existing_evt.get("enqueued"):
             return {"ok": True}
-        mongo_db["mail_webhook_events"].insert_one({"id": message_id, "received_at": _utcnow()})
 
     try:
         notification = mail_pubsub.decode_pubsub_push_payload(body)
@@ -933,6 +934,15 @@ async def google_pubsub_webhook(
             job_type="history_sync",
             payload={"history_id": history_id},
             priority=20,
+        )
+
+    # Record deduplication only after every mailbox has durable pending work.
+    # Concurrent deliveries may increment the work generation twice; replay is safe.
+    if message_id:
+        mongo_db["mail_webhook_events"].update_one(
+            {"_id": message_id},
+            {"$set": {"id": message_id, "received_at": _utcnow(), "enqueued": True}},
+            upsert=True,
         )
 
     return {"ok": True}
@@ -1522,7 +1532,7 @@ def enqueue_send_email(
     )
     if existing_job is not None:
         existing_hash = (existing_job.get("payload") or {}).get("payload_hash")
-        if existing_hash and existing_hash != payload_hash:
+        if existing_hash != payload_hash:
             raise _error_response(
                 status.HTTP_409_CONFLICT,
                 "IDEMPOTENCY_CONFLICT",
@@ -1542,37 +1552,57 @@ def enqueue_send_email(
             "Mailbox must be connected and authenticated before sending",
         )
 
+    if payload.draft_id:
+        draft = repo.get_draft(user_id, payload.draft_id)
+        if draft is None or draft.get("mailbox_account_id") != payload.account_id:
+            raise _error_response(404, "DRAFT_NOT_FOUND", "Draft not found in this mailbox")
+
+    def addresses(items: list[Any]) -> tuple[str, ...]:
+        result = []
+        for item in items:
+            if not isinstance(item, (str, dict)):
+                raise _error_response(422, "INVALID_RECIPIENT", "Invalid recipient")
+            raw = item if isinstance(item, str) else item.get("email", "")
+            name = "" if isinstance(item, str) else item.get("name", "")
+            if any(c in str(raw) + str(name) for c in "\r\n"):
+                raise _error_response(422, "INVALID_RECIPIENT", "Invalid recipient")
+            parsed_name, email = parseaddr(str(raw))
+            if not email or "@" not in email or any(c.isspace() for c in email):
+                raise _error_response(422, "INVALID_RECIPIENT", "Invalid recipient")
+            result.append(formataddr((str(name or parsed_name), email)))
+        return tuple(result)
+
+    try:
+        command = SendCommand(
+            sender=account["email"],
+            to=addresses(payload.to),
+            cc=addresses(payload.cc),
+            bcc=addresses(payload.bcc),
+            subject=payload.subject,
+            text_body=payload.body_text,
+            html_body=payload.body_html,
+            rfc822_message_id=f"<{uuid.uuid4()}@mailox.me>",
+            gmail_thread_id=payload.thread_id,
+            in_reply_to=payload.in_reply_to,
+            references=tuple(payload.references),
+        )
+    except ValueError as exc:
+        raise _error_response(422, "INVALID_MAIL_HEADERS", "Invalid mail headers") from exc
+
+    attachments = []
     for att_id in payload.attachment_ids:
         _, att = _find_attachment_record(mongo_db, user_id=user_id, attachment_id=att_id)
-        if att is None:
+        if att is None or att.get("mailbox_account_id") not in (None, payload.account_id):
+            raise _error_response(404, "ATTACHMENT_NOT_FOUND", "Attachment not found")
+        if att.get("draft_id") and att.get("draft_id") != payload.draft_id:
             raise _error_response(
-                status.HTTP_404_NOT_FOUND,
-                "ATTACHMENT_NOT_FOUND",
-                f"Attachment {att_id} not found",
+                409, "ATTACHMENT_DRAFT_MISMATCH", "Attachment belongs to another draft"
             )
         if att.get("scan_status") != "clean":
             raise _error_response(
-                status.HTTP_409_CONFLICT,
-                "ATTACHMENT_NOT_CLEAN",
-                "All attachments must pass scanning before sending",
+                409, "ATTACHMENT_NOT_CLEAN", "Attachment is not approved for sending"
             )
-        blob_id = att.get("gridfs_file_id") or att.get("gridfs_id")
-        if blob_id is None:
-            raise _error_response(
-                status.HTTP_409_CONFLICT,
-                "ATTACHMENT_BLOB_MISSING",
-                "Attachment blob is missing from storage",
-            )
-        if repo._gridfs_bucket is not None:
-            try:
-                stream = repo.open_attachment_blob(blob_id)
-                stream.read(1)
-            except Exception as exc:
-                raise _error_response(
-                    status.HTTP_409_CONFLICT,
-                    "ATTACHMENT_BLOB_MISSING",
-                    "Attachment blob could not be read",
-                ) from exc
+        attachments.append(att)
 
     prefs = repo.get_or_create_preferences(user_id)
     now = _utcnow()
@@ -1603,32 +1633,21 @@ def enqueue_send_email(
         job_status = "queued"
         send_at = now
 
-    rfc822_msgid = f"<{uuid.uuid4()}@mailox.me>"
-    job_payload = {
-        "payload_hash": payload_hash,
-        "from": account.get("email"),
-        "to": payload.to,
-        "cc": payload.cc,
-        "bcc": payload.bcc,
-        "subject": payload.subject,
-        "html_body": payload.body_html,
-        "text_body": payload.body_text,
-        "attachment_ids": payload.attachment_ids,
-        "gmail_thread_id": payload.thread_id,
-        "in_reply_to": payload.in_reply_to,
-        "references": payload.references,
-        "rfc822_message_id": rfc822_msgid,
-    }
-    job = repo.create_send_job(
-        user_id=user_id,
-        mailbox_account_id=payload.account_id,
-        idempotency_key=clean_idem_key,
-        payload=job_payload,
-        draft_id=payload.draft_id,
-        status=job_status,
-        send_at=send_at,
-        undo_expires_at=undo_expires_at,
-    )
+    try:
+        job = repo.accept_send_command(
+            command=command,
+            attachments=attachments,
+            user_id=user_id,
+            mailbox_account_id=payload.account_id,
+            idempotency_key=clean_idem_key,
+            payload_hash=payload_hash,
+            draft_id=payload.draft_id,
+            status=job_status,
+            send_at=send_at,
+            undo_expires_at=undo_expires_at,
+        )
+    except MailRepositoryError as exc:
+        raise _error_response(409, exc.code, exc.message) from exc
     _emit_user_event(
         repo,
         user_id,
@@ -1654,7 +1673,7 @@ def list_send_jobs(
     repo = _get_mail_repo(request, settings, mongo_db)
     jobs = repo.list_user_send_jobs(
         user["user_id"],
-        statuses=[status_filter] if status_filter else None,
+        statuses=status_filter.split(",") if status_filter else None,
     )
     if account_id:
         jobs = [j for j in jobs if j.get("mailbox_account_id") == account_id]

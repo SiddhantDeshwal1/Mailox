@@ -239,7 +239,7 @@ class GmailApiClient:
 
             is_quota = status == 429 or (status == 403 and bool(reasons & _QUOTA_ERROR_REASONS))
             if is_quota:
-                if attempt < self._max_retries:
+                if retry_on_5xx_or_network and attempt < self._max_retries:
                     retry_after = _parse_retry_after(response.headers.get("Retry-After"))
                     delay = self._compute_backoff(attempt, retry_after=retry_after)
                     logger.warning(
@@ -285,6 +285,9 @@ class GmailApiClient:
             f"Gmail request failed after retries: {last_exc}",
             code="gmail_retry_exhausted",
         )
+
+    def get_profile(self, access_token: str) -> dict[str, Any]:
+        return self._request("GET", "profile", access_token=access_token)
 
     def watch_mailbox(
         self,

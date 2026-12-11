@@ -176,6 +176,10 @@ MONGO_INDEX_SPECS: dict[str, tuple[MongoIndexSpec, ...]] = {
     ),
     "mail_attachment_blobs.files": (
         MongoIndexSpec(
+            name="mail_attachment_blobs_snapshot_age_idx",
+            keys=(("metadata.send_snapshot", ASCENDING), ("uploadDate", ASCENDING)),
+        ),
+        MongoIndexSpec(
             name="mail_attachment_blobs_user_account_idx",
             keys=(
                 ("metadata.user_id", ASCENDING),
@@ -229,6 +233,14 @@ MONGO_INDEX_SPECS: dict[str, tuple[MongoIndexSpec, ...]] = {
         ),
     ),
     "mail_send_jobs": (
+        MongoIndexSpec(
+            name="mail_send_jobs_attachment_expiry_idx",
+            keys=(("attachments_expire_at", ASCENDING),),
+        ),
+        MongoIndexSpec(
+            name="mail_send_jobs_snapshot_blob_idx",
+            keys=(("command.attachments.gridfs_file_id", ASCENDING),),
+        ),
         MongoIndexSpec(
             name="uniq_mail_send_job_idempotency",
             keys=(("user_id", ASCENDING), ("idempotency_key", ASCENDING)),

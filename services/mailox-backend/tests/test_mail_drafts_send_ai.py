@@ -13,6 +13,7 @@ import unittest
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -152,17 +153,19 @@ class _FakeCollection:
 
     def update_one(
         self, filt: dict[str, Any], update: dict[str, Any], *, upsert: bool = False
-    ) -> None:
+    ) -> Any:
         for idx, doc in enumerate(self.docs):
             if self._matches(doc, filt):
                 self.docs[idx] = self._apply_update(doc, update)
-                return
+                return SimpleNamespace(modified_count=1)
         if upsert:
             new_doc = dict(filt)
             if "$setOnInsert" in update:
                 new_doc.update(update["$setOnInsert"])
             new_doc = self._apply_update(new_doc, update)
             self.insert_one(new_doc)
+
+        return SimpleNamespace(modified_count=0)
 
     def find_one_and_update(
         self,
@@ -180,7 +183,7 @@ class _FakeCollection:
             updated = self._apply_update(doc, update)
             self.docs[idx] = updated
             return (
-                dict(before) if str(return_document) == "ReturnDocument.BEFORE" else dict(updated)
+                dict(before) if return_document is False else dict(updated)
             )
         if upsert:
             new_doc = {k: v for k, v in filt.items() if not isinstance(v, dict)}
@@ -512,6 +515,7 @@ class DraftsSendAndAiRouterTests(unittest.TestCase):
             self.assertEqual(sched.json()["send_job"]["status"], "scheduled")
 
     def test_ambiguous_send_sent_reconciliation_prevents_duplicate_send(self) -> None:
+        from app.mail.commands import SendCommand
         from app.mail.crypto import AesGcmTokenCipher
         from app.mail.repository import MailRepository
         from app.mail.worker import process_send_job
@@ -533,6 +537,11 @@ class DraftsSendAndAiRouterTests(unittest.TestCase):
             user_id=self.user_ctx["user_id"],
             mailbox_account_id="acc-1",
             idempotency_key="idem-reconcile",
+            command=SendCommand(
+                sender="alice@gmail.com",
+                to=("bob@example.com",),
+                rfc822_message_id="<msg-reconcile-1@mailox.me>",
+            ),
             payload={
                 "to": ["bob@example.com"],
                 "subject": "Ambiguous Send",
@@ -542,9 +551,10 @@ class DraftsSendAndAiRouterTests(unittest.TestCase):
             status="queued",
             send_at=datetime.now(UTC) - timedelta(seconds=5),
         )
-        # Simulate retry after earlier timeout where message already landed in Sent
-        job["attempts"] = 2
-        job["rfc822_message_id"] = "<msg-reconcile-1@mailox.me>"
+        job = repo.claim_due_send_job("worker-reconcile")
+        self.assertIsNotNone(job)
+        self.assertTrue(repo.begin_send_dispatch(job["id"], job["lease_owner"]))
+        job["needs_reconcile"] = True
 
         class _FakeGmailClient:
             send_called = False
@@ -565,7 +575,7 @@ class DraftsSendAndAiRouterTests(unittest.TestCase):
             fake_gmail,  # type: ignore[arg-type]
             job,
             self.settings,
-            claim_owner="worker-reconcile",
+            claim_owner=job["lease_owner"],
         )
         self.assertEqual(res, "reconciled")
         self.assertFalse(fake_gmail.send_called)

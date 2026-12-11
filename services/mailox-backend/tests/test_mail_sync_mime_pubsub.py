@@ -488,7 +488,9 @@ class PubSubAndAttachmentTests(unittest.TestCase):
             granted_scopes=["https://www.googleapis.com/auth/gmail.modify"],
             mailbox_account_id="acc-1",
         )
-        repo.update_sync_state("acc-1", self.user_ctx["user_id"], history_id="100")
+        repo.update_sync_state(
+            "acc-1", self.user_ctx["user_id"], history_id="100", initial_sync_completed=True
+        )
 
         class _FakeGmailClient:
             def watch_mailbox(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
@@ -500,8 +502,13 @@ class PubSubAndAttachmentTests(unittest.TestCase):
             def list_messages(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
                 return {"messages": []}
 
+            history_calls = 0
+
             def list_history(self, *_args: Any, **_kwargs: Any) -> dict[str, Any]:
-                raise GmailHistoryExpiredError("history expired", status_code=404)
+                self.history_calls += 1
+                if self.history_calls == 1:
+                    raise GmailHistoryExpiredError("history expired", status_code=404)
+                return {"historyId": "250", "history": []}
 
         job = repo.enqueue_sync_job(
             user_id=self.user_ctx["user_id"],
@@ -509,6 +516,7 @@ class PubSubAndAttachmentTests(unittest.TestCase):
             job_type="history_sync",
             payload={"history_id": "200"},
         )
+        job = repo.claim_next_sync_job("worker-test-1")
         from dataclasses import replace
 
         test_settings = replace(
@@ -520,7 +528,7 @@ class PubSubAndAttachmentTests(unittest.TestCase):
             _FakeGmailClient(),  # type: ignore[arg-type]
             job,
             test_settings,
-            claim_owner="worker-test-1",
+            claim_owner=job["lease_owner"],
         )
         self.assertEqual(outcome, "completed")
         sync_state = repo.get_sync_state("acc-1")
