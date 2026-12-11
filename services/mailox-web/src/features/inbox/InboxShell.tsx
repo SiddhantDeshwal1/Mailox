@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -46,12 +46,12 @@ import { MailboxAccountsManager } from "@/features/accounts/MailboxAccountsManag
 import { ConnectedAccountsModal } from "@/features/auth/ConnectedAccountsModal";
 import { LogoutButton } from "@/features/auth/LogoutButton";
 import { ComposerModal } from "@/features/composer/ComposerModal";
+import { useInboxThreads } from "@/features/inbox/useInboxThreads";
 import { EmailDetailView } from "@/features/inbox/EmailDetailView";
 import { ThreadReaderPane } from "@/features/mail/ThreadReaderPane";
 import { UndoSendToast, type UndoSendJob } from "@/features/mail/UndoSendToast";
 import { VirtualizedThreadList } from "@/features/mail/VirtualizedThreadList";
 import {
-  apiFetch,
   batchMutateMailThreads,
   cancelScheduledMessage,
   getMailCounts,
@@ -59,8 +59,6 @@ import {
   getMailPreferences,
   getMailThread,
   listMailAccounts,
-  listMailThreads,
-  listScheduledMessages,
   mutateMailThread,
   subscribeMailEvents,
   triggerMailSync,
@@ -74,7 +72,6 @@ import type {
   MailMessage,
   MailSseEvent,
   MailThreadSummary,
-  ScheduledMessage,
   SendMailResponse,
   ThreadActionType,
 } from "@/lib/mail/types";
@@ -238,12 +235,8 @@ export function InboxShell({
   const setActiveCategory = useMailStore((s) => s.setActiveCategory);
   const setSearchQuery = useMailStore((s) => s.setSearchQuery);
   const setUnreadOnly = useMailStore((s) => s.setUnreadOnly);
-  const setThreads = useMailStore((s) => s.setThreads);
-  const appendThreads = useMailStore((s) => s.appendThreads);
   const upsertThread = useMailStore((s) => s.upsertThread);
   const removeThreads = useMailStore((s) => s.removeThreads);
-  const setThreadsLoading = useMailStore((s) => s.setThreadsLoading);
-  const setThreadsError = useMailStore((s) => s.setThreadsError);
   const setSelectedThreadId = useMailStore((s) => s.setSelectedThreadId);
   const toggleThreadSelection = useMailStore((s) => s.toggleThreadSelection);
   const selectAllThreads = useMailStore((s) => s.selectAllThreads);
@@ -266,11 +259,6 @@ export function InboxShell({
   const [labels, setLabels] = useState<MailLabel[]>([]);
   const [searchMode, setSearchMode] = useState<"cached" | "gmail">("cached");
   const [submittedQuery, setSubmittedQuery] = useState("");
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [scheduledMessages, setScheduledMessages] = useState<
-    ScheduledMessage[]
-  >([]);
-  const [scheduledLoading, setScheduledLoading] = useState(false);
   const [syncProgressByAccount, setSyncProgressByAccount] = useState<
     Record<string, SyncProgressState>
   >({});
@@ -331,140 +319,26 @@ export function InboxShell({
     setPreferencesLoaded,
   ]);
 
-  const fetchThreads = useCallback(
-    async (
-      options: { cursor?: string | number | null; append?: boolean } = {}
-    ) => {
-      if (
-        !gmailConnectEnabled ||
-        previewFallbackActive ||
-        accounts.length === 0
-      ) {
-        return;
-      }
-
-      if (activeFolder === "scheduled") {
-        setScheduledLoading(true);
-        try {
-          const list = await listScheduledMessages(activeAccountId);
-          setScheduledMessages(list);
-        } catch (err) {
-          setThreadsError(
-            err instanceof Error
-              ? err.message
-              : "Unable to load scheduled messages."
-          );
-        } finally {
-          setScheduledLoading(false);
-        }
-        return;
-      }
-
-      if (options.append) {
-        setLoadingMore(true);
-      } else {
-        setThreadsLoading(true);
-        setThreadsError(null);
-      }
-
-      try {
-        const trimmedQ = submittedQuery.trim();
-        if (trimmedQ && searchMode === "gmail") {
-          const searchParams = new URLSearchParams({
-            q: trimmedQ,
-            mode: "gmail",
-            remote: "true",
-          });
-          if (activeAccountId !== "all") {
-            searchParams.set("account_id", activeAccountId);
-          }
-          const resp = await apiFetch(
-            `/api/v1/mail/search?${searchParams.toString()}`,
-            { method: "GET", cache: "no-store" }
-          );
-          if (!resp.ok) {
-            throw new Error("Live Gmail search failed. Try Cached search.");
-          }
-          const payload = (await resp.json()) as {
-            items?: MailThreadSummary[];
-            threads?: MailThreadSummary[];
-            next_cursor?: string | number | null;
-          };
-          const list = Array.isArray(payload.items)
-            ? payload.items
-            : Array.isArray(payload.threads)
-              ? payload.threads
-              : [];
-          if (options.append) {
-            appendThreads(list, payload.next_cursor ?? null);
-          } else {
-            setThreads(list, payload.next_cursor ?? null);
-            if (list.length > 0) {
-              setSelectedThreadId(list[0].id);
-            }
-          }
-          return;
-        }
-
-        const result = await listMailThreads({
-          folder: activeFolder,
-          category: activeCategory !== "All" ? activeCategory : undefined,
-          label: activeLabel ?? undefined,
-          account_id: activeAccountId !== "all" ? activeAccountId : undefined,
-          q: trimmedQ || undefined,
-          unread_only: unreadOnly || undefined,
-          cursor: options.cursor ?? undefined,
-          limit: 50,
-        });
-
-        if (options.append) {
-          appendThreads(result.items, result.next_cursor ?? null);
-        } else {
-          setThreads(result.items, result.next_cursor ?? null);
-          const currentSelectedId = useMailStore.getState().selectedThreadId;
-          if (
-            result.items.length > 0 &&
-            !result.items.some((t) => t.id === currentSelectedId)
-          ) {
-            setSelectedThreadId(result.items[0].id);
-          } else if (result.items.length === 0) {
-            setSelectedThreadId(null);
-          }
-        }
-      } catch (err) {
-        setThreadsError(
-          err instanceof Error ? err.message : "Unable to load conversations."
-        );
-      } finally {
-        setThreadsLoading(false);
-        setLoadingMore(false);
-      }
-    },
-    [
-      accounts.length,
-      activeAccountId,
-      activeCategory,
-      activeFolder,
-      activeLabel,
-      appendThreads,
-      gmailConnectEnabled,
-      previewFallbackActive,
-      searchMode,
-      setSelectedThreadId,
-      setThreads,
-      setThreadsError,
-      setThreadsLoading,
-      submittedQuery,
-      unreadOnly,
-    ]
-  );
+  const {
+    fetchThreads,
+    loadingMore,
+    scheduledMessages,
+    scheduledLoading,
+    setScheduledMessages,
+  } = useInboxThreads({
+    enabled:
+      gmailConnectEnabled && !previewFallbackActive && accounts.length > 0,
+    accountId: activeAccountId,
+    folder: activeFolder,
+    category: activeCategory,
+    label: activeLabel,
+    query: submittedQuery,
+    searchMode,
+    unreadOnly,
+  });
 
   const fetchThreadsRef = useRef(fetchThreads);
   fetchThreadsRef.current = fetchThreads;
-
-  useEffect(() => {
-    void fetchThreads();
-  }, [fetchThreads]);
 
   // Fetch selected thread detail when selectedThreadId changes in live mode
   useEffect(() => {
@@ -566,7 +440,11 @@ export function InboxShell({
           event.type === "thread.created" ||
           event.type === "thread.updated" ||
           event.type === "message.created" ||
-          event.type === "send.completed"
+          event.type === "send.completed" ||
+          event.type === "mail.send_status" ||
+          event.type === "mail.sent" ||
+          event.type === "mail.updated" ||
+          event.type === "mailbox.synced"
         ) {
           void fetchThreadsRef.current();
           void getMailCounts(activeAccountId)
@@ -1842,7 +1720,11 @@ export function InboxShell({
                               </p>
                             </div>
                             <span className="border-accent/25 bg-accent-soft text-accent shrink-0 rounded border px-2 py-0.5 font-mono text-[11px]">
-                              {item.status}
+                              {item.status === "delivery_unknown"
+                                ? "Delivery could not be confirmed. Check Gmail Sent before sending again."
+                                : item.status === "reconciling"
+                                  ? "Checking delivery with Gmail…"
+                                  : item.status}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-2 text-xs">

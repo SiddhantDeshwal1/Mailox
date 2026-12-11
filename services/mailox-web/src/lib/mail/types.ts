@@ -259,7 +259,13 @@ export interface SendMailInput {
 
 export interface SendMailResponse {
   id: string;
-  status: "queued" | "sent" | "scheduled" | string;
+  status:
+    | "queued"
+    | "sent"
+    | "scheduled"
+    | "reconciling"
+    | "delivery_unknown"
+    | string;
   thread_id?: string | null;
   message_id?: string | null;
   scheduled_at?: string | null;
@@ -271,7 +277,14 @@ export interface ScheduledMessage {
   to: EmailAddress[];
   subject: string;
   scheduled_at: string;
-  status: "scheduled" | "cancelled" | "sent" | "failed" | string;
+  status:
+    | "scheduled"
+    | "cancelled"
+    | "sent"
+    | "failed"
+    | "reconciling"
+    | "delivery_unknown"
+    | string;
 }
 
 export interface MailPreferences {

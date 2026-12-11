@@ -1322,7 +1322,8 @@ export async function disconnectMailAccount(accountId: string): Promise<void> {
 }
 
 export async function listMailThreads(
-  params: MailThreadListParams = {}
+  params: MailThreadListParams = {},
+  signal?: AbortSignal
 ): Promise<MailThreadListResponse> {
   const useSearchEndpoint =
     Boolean(params.has_attachment !== undefined) || Boolean(params.from_email);
@@ -1379,7 +1380,11 @@ export async function listMailThreads(
         total?: number;
         unread_total?: number;
       }
-  >(url, { method: "GET", cache: "no-store" }, "Unable to load mail threads.");
+  >(
+    url,
+    { method: "GET", cache: "no-store", signal },
+    "Unable to load mail threads."
+  );
 
   if (Array.isArray(payload)) {
     return { items: payload.map(normalizeThreadSummary), next_cursor: null };
@@ -1799,9 +1804,12 @@ export async function sendMailMessage(
 }
 
 export async function listScheduledMessages(
-  accountId?: string
+  accountId?: string,
+  signal?: AbortSignal
 ): Promise<ScheduledMessage[]> {
-  const search = new URLSearchParams({ status: "scheduled" });
+  const search = new URLSearchParams({
+    status: "scheduled,reconciling,delivery_unknown",
+  });
   if (accountId && accountId !== "all") {
     search.set("account_id", accountId);
   }
@@ -1813,7 +1821,7 @@ export async function listScheduledMessages(
       }
   >(
     `/api/v1/mail/send-jobs?${search.toString()}`,
-    { method: "GET", cache: "no-store" },
+    { method: "GET", cache: "no-store", signal },
     "Unable to load scheduled messages."
   );
 
@@ -1824,14 +1832,22 @@ export async function listScheduledMessages(
       : Array.isArray(payload?.items)
         ? payload.items
         : [];
-  return rawList.map((job) => ({
-    id: String(job.id ?? job.job_id ?? ""),
-    account_id: String(job.account_id ?? ""),
-    to: normalizeEmailAddressList(job.to),
-    subject: String(job.subject ?? ""),
-    scheduled_at: String(job.scheduled_at ?? job.send_after ?? ""),
-    status: String(job.status ?? "scheduled"),
-  }));
+  return rawList.map((job) => {
+    const content = (job.command ?? job.payload ?? job) as Record<
+      string,
+      unknown
+    >;
+    return {
+      id: String(job.id ?? job.job_id ?? ""),
+      account_id: String(job.mailbox_account_id ?? job.account_id ?? ""),
+      to: normalizeEmailAddressList(content.to),
+      subject: String(content.subject ?? ""),
+      scheduled_at: String(
+        job.scheduled_at ?? job.send_at ?? job.send_after ?? ""
+      ),
+      status: String(job.status ?? "scheduled"),
+    };
+  });
 }
 
 export async function cancelScheduledMessage(
