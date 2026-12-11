@@ -222,6 +222,11 @@ def evaluate_required(rule: str, env: Dict[str, str]) -> bool:
         var_name, expected = expr.split("=", 1)
         actual = env.get(var_name, "").strip()
         return actual.lower() == expected.strip().lower()
+    if rule.startswith("when_not:"):
+        expr = rule.split(":", 1)[1]
+        var_name, expected = expr.split("=", 1)
+        actual = env.get(var_name, "").strip()
+        return actual.lower() != expected.strip().lower()
     raise SecretFetchError(f"Unsupported required rule: '{rule}'")
 
 
@@ -419,14 +424,14 @@ def _merge_query_params(
     return combined
 
 
-def build_derived_urls(
+def _resolve_derived_url_entries(
     manifest: Dict[str, Any],
     merged_env: Dict[str, str],
     resolved_secrets: Dict[str, str],
     selected_targets: Sequence[str],
-) -> Dict[str, Tuple[str, List[str]]]:
-    """Construct derived URLs (e.g. POSTGRES_URL, MONGODB_URL) with URL-encoded credentials."""
-    results: Dict[str, Tuple[str, List[str]]] = {}
+) -> List[Tuple[str, str, List[str]]]:
+    """Resolve active derived URL entries as (env_var, url, targets) tuples."""
+    entries: List[Tuple[str, str, List[str]]] = []
     target_set = set(selected_targets)
     secret_specs_by_env = {
         spec["env_var"]: spec
@@ -437,6 +442,11 @@ def build_derived_urls(
     for entry in manifest.get("derived_urls", []):
         entry_targets = list(entry.get("targets", []))
         if not (target_set & set(entry_targets)):
+            continue
+        entry_required = entry.get("required")
+        if entry_required is not None and not evaluate_required(
+            entry_required, merged_env
+        ):
             continue
         env_var = entry["env_var"]
         password_env = entry["password_env"]
@@ -460,8 +470,9 @@ def build_derived_urls(
             merged_env.get(entry.get("user_env", "POSTGRES_USER"), "").strip()
             or entry.get("default_user", "mailox")
         )
+        host_env = entry.get("host_env", "POSTGRES_HOST")
         host = (
-            merged_env.get(entry.get("host_env", "POSTGRES_HOST"), "").strip()
+            merged_env.get(host_env, "").strip()
             or entry.get("default_host", "mailox-postgres")
         )
         port = (
@@ -478,7 +489,10 @@ def build_derived_urls(
             or entry.get("default_auth_source", "")
         )
         params_env = entry.get("params_env", "")
-        extra_params = merged_env.get(params_env, "").strip() if params_env else ""
+        extra_params = (
+            (merged_env.get(params_env, "").strip() if params_env else "")
+            or entry.get("default_params", "")
+        )
         override_env = entry.get("override_env", "")
         override_val = merged_env.get(override_env, "").strip() if override_env else ""
 
@@ -524,6 +538,10 @@ def build_derived_urls(
                 )
                 url = f"{eff_scheme}://{encoded_user}:{encoded_password}@{override_val}/{db}"
         else:
+            if not host:
+                raise SecretValidationError(
+                    f"Cannot derive '{env_var}': missing host ('{host_env}')"
+                )
             host_part = (
                 host
                 if scheme == "mongodb+srv" or not port
@@ -538,8 +556,23 @@ def build_derived_urls(
 
         if query_str:
             url = f"{url}?{query_str}"
-        results[env_var] = (url, entry_targets)
+        entries.append((env_var, url, entry_targets))
 
+    return entries
+
+
+def build_derived_urls(
+    manifest: Dict[str, Any],
+    merged_env: Dict[str, str],
+    resolved_secrets: Dict[str, str],
+    selected_targets: Sequence[str],
+) -> Dict[str, Tuple[str, List[str]]]:
+    """Construct derived URLs (e.g. POSTGRES_URL, MONGODB_URL) with URL-encoded credentials."""
+    results: Dict[str, Tuple[str, List[str]]] = {}
+    for env_var, url, entry_targets in _resolve_derived_url_entries(
+        manifest, merged_env, resolved_secrets, selected_targets
+    ):
+        results[env_var] = (url, entry_targets)
     return results
 
 
@@ -621,10 +654,17 @@ def materialize_secrets(
             "MAILOX_AI_ENABLED",
             "GMAIL_SYNC_ENABLED",
             "NVIDIA_AI_ENABLED",
+            "POSTGRES_CLOUD_ENABLED",
             "POSTGRES_USER",
+            "POSTGRES_APP_USER",
+            "POSTGRES_MIGRATE_USER",
             "POSTGRES_HOST",
+            "POSTGRES_POOLER_HOST",
+            "POSTGRES_DIRECT_HOST",
             "POSTGRES_PORT",
             "POSTGRES_DB",
+            "POSTGRES_URL_PARAMS",
+            "POSTGRES_URL_OVERRIDE",
             "MONGODB_USER",
             "MONGODB_HOST",
             "MONGODB_PORT",
@@ -699,7 +739,7 @@ def materialize_secrets(
                 "stages": list(getattr(bundle, "stages", []) or []),
             }
 
-    derived = build_derived_urls(
+    derived_entries = _resolve_derived_url_entries(
         manifest, merged_env, resolved_secrets, selected_targets
     )
     web_env = build_web_env(manifest, base_env) if "web" in selected_set else {}
@@ -714,7 +754,7 @@ def materialize_secrets(
             if tgt in per_target_values:
                 per_target_values[tgt][env_var] = val
 
-    for env_var, (url, url_targets) in derived.items():
+    for env_var, url, url_targets in derived_entries:
         for tgt in url_targets:
             if tgt in per_target_values:
                 per_target_values[tgt][env_var] = url

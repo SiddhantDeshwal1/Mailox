@@ -56,15 +56,30 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 
 | Condition | Behavior | Used For |
 |---|---|---|
-| `always` | Required on every fetch; missing or invalid value aborts startup/deploy | `alpha-home-01-mailox-postgres-password`, `alpha-home-01-mailox-jwt-secret` |
-| `when:` | Fetched only when the specified feature toggle equals the target value | `alpha-home-01-mailox-resend-api-key` (`when:RESEND_ENABLED=true`), `alpha-home-01-mailox-web-login-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`), `alpha-home-01-mailox-github-client-secret` (`when:GITHUB_OAUTH_ENABLED=true`), `alpha-home-01-mailox-hf-token` (`when:MAILOX_AI_ENABLED=true`), `alpha-home-01-mailox-mongodb-password` (`when:GMAIL_SYNC_ENABLED=true`), `alpha-home-01-mailox-oauth-encryption-key` (`when:GMAIL_SYNC_ENABLED=true`), `alpha-home-01-mailox-nvidia-api-key` (`when:NVIDIA_AI_ENABLED=true`) |
+| `always` | Required on every fetch; missing or invalid value aborts startup/deploy | `alpha-home-01-mailox-jwt-secret`, plus PostgreSQL credentials (`alpha-home-01-mailox-postgres-password` during local rollback until Phase 4 hold closes; see Neon role secrets below under `POSTGRES_CLOUD_ENABLED=true`) |
+| `when:` | Fetched only when the specified feature toggle equals the target value | `alpha-home-01-mailox-neon-app-postgres-password` (`when:POSTGRES_CLOUD_ENABLED=true`), `alpha-home-01-mailox-neon-migrate-postgres-password` (`when:POSTGRES_CLOUD_ENABLED=true`), `alpha-home-01-mailox-resend-api-key` (`when:RESEND_ENABLED=true`), `alpha-home-01-mailox-web-login-client-secret` (`when:GOOGLE_OAUTH_ENABLED=true`), `alpha-home-01-mailox-github-client-secret` (`when:GITHUB_OAUTH_ENABLED=true`), `alpha-home-01-mailox-hf-token` (`when:MAILOX_AI_ENABLED=true`), `alpha-home-01-mailox-mongodb-password` (`when:GMAIL_SYNC_ENABLED=true`), `alpha-home-01-mailox-oauth-encryption-key` (`when:GMAIL_SYNC_ENABLED=true`), `alpha-home-01-mailox-nvidia-api-key` (`when:NVIDIA_AI_ENABLED=true`) |
 | `when_nonempty:` | Fetched only when a paired non-secret environment variable is non-empty | `alpha-home-01-mailox-owner-password-hash` (`when_nonempty:OWNER_EMAIL`) |
+
+### Neon PostgreSQL 18.7 Role Secrets (`alpha-home-01-mailox-postgres` / `tiny-shadow-23142660`)
+
+All Neon role credentials live in `alpha-vault-01` under strict `alpha-home-01-mailox-*` naming with explicit `postgres-password` suffixes:
+
+| Secret Name | Neon Role | Endpoint / Privilege Scope | Runtime Materialization |
+|---|---|---|---|
+| `alpha-home-01-mailox-neon-owner-postgres-password` | `mailox_owner` | Schema/database owner (admin/bootstrap only) | Operator/bootstrap only; **not** injected into `backend.env`, `worker.env`, or `web.env` |
+| `alpha-home-01-mailox-neon-migrate-postgres-password` | `mailox_migrate` | Direct endpoint (`sslmode=require`) for advisory locks & DDL | Materialized into RAM-only `migrate.env` for `mailox-db-migrate` |
+| `alpha-home-01-mailox-neon-app-postgres-password` | `mailox_app` | `-pooler` endpoint (`sslmode=require`) for app queries | Materialized into RAM-only `backend.env` and `worker.env` |
+| `alpha-home-01-mailox-neon-backup-postgres-password` | `mailox_backup` | Read-only DataOps backup/export role (`sslmode=require`) | Dedicated DataOps backup tooling only; **never** injected into app containers |
+
+> [!NOTE]
+> **Local Rollback Retention:** `alpha-home-01-mailox-postgres-password` (for local PostgreSQL 16 Alpine `mailox-postgres` when `POSTGRES_CLOUD_ENABLED=false`) is **retained in `alpha-vault-01`** for local rollback until the Phase 4 hold closes.
 
 ### Non-Secret Config & Deploy-Time `POSTGRES_URL` / `MONGODB_URL` Construction
 
-- Database host (`default_host`: `mailox-postgres`), port (`default_port`: `5432`), database name (`default_db`: `mailox`), and application username (`default_user`: `mailox`) are defined as **non-secret** metadata in [../../deploy/config/oci-secrets.json](../../deploy/config/oci-secrets.json), never as Vault secrets.
-- Similarly, external MongoDB non-secret metadata (`MONGODB_SCHEME=mongodb`, `MONGODB_HOST=host.containers.internal`, `MONGODB_PORT=27017`, `MONGODB_DB=mailox_mail`, `MONGODB_USER=mailox`, `MONGODB_AUTH_SOURCE=admin`, plus optional `MONGODB_URL_PARAMS` or non-secret `MONGODB_URL_OVERRIDE` for SRV hosts) comes from `/opt/mailox/env/prod.env` and manifest defaults.
-- During secret materialization, [../../scripts/authentication/fetch-oci-secrets.py](../../scripts/authentication/fetch-oci-secrets.py) fetches `alpha-home-01-mailox-postgres-password` (always) and `alpha-home-01-mailox-mongodb-password` (when `GMAIL_SYNC_ENABLED=true`), URL-encodes the passwords, and constructs `POSTGRES_URL` and `MONGODB_URL` dynamically. When `GMAIL_SYNC_ENABLED=false`, `MONGODB_URL` derivation is cleanly skipped.
+- When `POSTGRES_CLOUD_ENABLED=false` (local Podman transition/rollback), database host (`default_host`: `mailox-postgres`), port (`default_port`: `5432`), database name (`default_db`: `mailox`), and username (`default_user`: `mailox`) are defined as **non-secret** metadata in [../../deploy/config/oci-secrets.json](../../deploy/config/oci-secrets.json), never as Vault secrets.
+- When `POSTGRES_CLOUD_ENABLED=true` (Neon PostgreSQL 18.7 in `aws-ap-southeast-1`, project `tiny-shadow-23142660`), non-secret host/role metadata drives separate deploy-time `POSTGRES_URL` derivation with `sslmode=require`: `mailox_app` against the `-pooler` host for `backend.env`/`worker.env`, and `mailox_migrate` against the direct host for `migrate.env`.
+- Similarly, external MongoDB non-secret metadata (`MONGODB_SCHEME=mongodb`, `MONGODB_HOST=host.containers.internal`, `MONGODB_PORT=27017`, `MONGODB_DB=mailox_mail`, `MONGODB_USER=mailox`, `MONGODB_AUTH_SOURCE=admin`, plus optional `MONGODB_URL_PARAMS` or non-secret `MONGODB_URL_OVERRIDE` for SRV hosts such as MongoDB Atlas) comes from `/opt/mailox/env/prod.env` and manifest defaults.
+- During secret materialization, [../../scripts/authentication/fetch-oci-secrets.py](../../scripts/authentication/fetch-oci-secrets.py) fetches the active PostgreSQL password(s) and `alpha-home-01-mailox-mongodb-password` (when `GMAIL_SYNC_ENABLED=true`), URL-encodes the passwords, and constructs `POSTGRES_URL` and `MONGODB_URL` dynamically. When `GMAIL_SYNC_ENABLED=false` (current inactive state on `alpha-home-01`), `MONGODB_URL` and `alpha-home-01-mailox-oauth-encryption-key` (`GMAIL_OAUTH_ENCRYPTION_KEY`, used by `AesGcmTokenCipher` for Gmail OAuth token wrapping) derivation are cleanly skipped while preserving the full MongoDB + OAuth key manifest contract for future Atlas enablement.
 - Never store a full `POSTGRES_URL` or `MONGODB_URL` as a duplicate secret in OCI Vault.
 
 ### Encrypted Ansible Vault (`GOOGLE_CLIENT_ID`) vs. OCI Vault (`GOOGLE_CLIENT_SECRET`)
@@ -88,11 +103,11 @@ The declarative manifest at [../../deploy/config/oci-secrets.json](../../deploy/
 
 | Target File | Consuming Unit / Job | Contents |
 |---|---|---|
-| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `MONGODB_PASSWORD`, `MONGODB_URL`, `GMAIL_OAUTH_ENCRYPTION_KEY`, and `NVIDIA_API_KEY`, paired with `GOOGLE_CLIENT_ID` and GCP Pub/Sub config from `/opt/mailox/env/prod.env` |
-| `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL`, `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP signup codes and welcome emails), outbox worker config |
+| `backend.env` | `mailox-backend` (`127.0.0.1:8200`) | `POSTGRES_URL` (`mailox_app` `-pooler` with `sslmode=require` when `POSTGRES_CLOUD_ENABLED=true`, or local `mailox-postgres`), `JWT_SECRET`, conditional `RESEND_API_KEY`, `GOOGLE_CLIENT_SECRET`, `GITHUB_CLIENT_SECRET`, `MONGODB_PASSWORD`, `MONGODB_URL`, `GMAIL_OAUTH_ENCRYPTION_KEY`, and `NVIDIA_API_KEY`, paired with `GOOGLE_CLIENT_ID` and GCP Pub/Sub config from `/opt/mailox/env/prod.env` |
+| `worker.env` | `mailox-outbox-worker` | `POSTGRES_URL` (`mailox_app` `-pooler` with `sslmode=require` when `POSTGRES_CLOUD_ENABLED=true`, or local `mailox-postgres`), `JWT_SECRET`, conditional `RESEND_API_KEY` (OTP signup codes and welcome emails), outbox worker config |
 | `mail-worker.env` | `mailox-mail-worker` | Conditional `MONGODB_PASSWORD`, `MONGODB_URL`, `GMAIL_OAUTH_ENCRYPTION_KEY`, and `NVIDIA_API_KEY` (empty file when `GMAIL_SYNC_ENABLED=false` and `NVIDIA_AI_ENABLED=false`) |
-| `migrate.env` | `mailox-db` migration runner | `POSTGRES_URL`, conditional `OWNER_PASSWORD_HASH`, conditional `MONGODB_PASSWORD` and `MONGODB_URL` |
-| `postgres.env` | PostgreSQL container | `POSTGRES_PASSWORD`, non-secret DB init variables |
+| `migrate.env` | `mailox-db` migration runner | `POSTGRES_URL` (`mailox_migrate` direct endpoint with `sslmode=require` when `POSTGRES_CLOUD_ENABLED=true`, or local `mailox-postgres`), conditional `OWNER_PASSWORD_HASH`, conditional `MONGODB_PASSWORD` and `MONGODB_URL` |
+| `postgres.env` | Local `mailox-postgres` container (rollback/local mode) | `POSTGRES_PASSWORD` (`alpha-home-01-mailox-postgres-password`), non-secret DB init variables when `POSTGRES_CLOUD_ENABLED=false` |
 | `ai.env` | `mailox-ai` (when enabled) | Conditional `HF_TOKEN` |
 | `web.env` | `mailox-web` (`127.0.0.1:3002`) | **Zero secrets** (`web_allowed_keys` only: `PORT`, `HOSTNAME`, `NODE_ENV`, `PUBLIC_WEB_URL`, `BACKEND_INTERNAL_URL`, `DOMAIN`, `WEB_HOST_PORT`) |
 

@@ -25,6 +25,15 @@ postgres_host: mailox-postgres
 postgres_port: 5432
 postgres_db: mailox
 postgres_user: mailox
+postgres_cloud_enabled: "false"
+postgres_pooler_host: "ep-weathered-bread-bipga2jv-pooler.c-5.ap-southeast-1.aws.neon.tech"
+postgres_direct_host: "ep-weathered-bread-bipga2jv.c-5.ap-southeast-1.aws.neon.tech"
+postgres_app_user: "mailox_app"
+postgres_migrate_user: "mailox_migrate"
+postgres_url_params: "sslmode=require"
+db_pool_min_size: "0"
+db_pool_max_idle_seconds: "60"
+outbox_worker_max_idle_seconds: "360"
 
 cookie_secure: "true"
 resend_enabled: "true"

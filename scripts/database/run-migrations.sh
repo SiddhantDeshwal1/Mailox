@@ -16,7 +16,7 @@ DRY_RUN=0
 POSTGRES_URL=""
 
 cleanup() {
-    unset POSTGRES_URL PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE
+    unset POSTGRES_URL PGHOST PGPORT PGUSER PGPASSWORD PGDATABASE PGSSLMODE PGSSLROOTCERT PGSSLCERT PGSSLKEY PGCHANNELBINDING PGCONNECT_TIMEOUT PGAPPNAME PGOPTIONS
 }
 trap cleanup EXIT INT TERM
 
@@ -204,7 +204,7 @@ if command -v psql >/dev/null 2>&1 && [[ -n "${MAILOX_USE_LOCAL_PSQL:-}" ]]; the
     eval "$(
         python3 - "$POSTGRES_URL" <<'PY'
 import shlex, sys
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 u = urlparse(sys.argv[1])
 print(f"export PGHOST={shlex.quote(u.hostname or 'localhost')}")
@@ -212,6 +212,22 @@ print(f"export PGPORT={shlex.quote(str(u.port or 5432))}")
 print(f"export PGUSER={shlex.quote(unquote(u.username or ''))}")
 print(f"export PGPASSWORD={shlex.quote(unquote(u.password or ''))}")
 print(f"export PGDATABASE={shlex.quote(u.path.lstrip('/'))}")
+
+qs = parse_qs(u.query)
+query_env_map = {
+    "sslmode": "PGSSLMODE",
+    "sslrootcert": "PGSSLROOTCERT",
+    "sslcert": "PGSSLCERT",
+    "sslkey": "PGSSLKEY",
+    "channel_binding": "PGCHANNELBINDING",
+    "connect_timeout": "PGCONNECT_TIMEOUT",
+    "application_name": "PGAPPNAME",
+    "options": "PGOPTIONS",
+}
+for param, env_var in query_env_map.items():
+    values = qs.get(param)
+    if values and values[0]:
+        print(f"export {env_var}={shlex.quote(values[0])}")
 PY
     )"
     unset POSTGRES_URL

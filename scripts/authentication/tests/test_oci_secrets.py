@@ -789,6 +789,234 @@ class FetchOciSecretsTests(unittest.TestCase):
                 ["mail-worker"],
             )
 
+    def test_postgres_cloud_enabled_splits_pooled_app_and_direct_migrate_urls(
+        self,
+    ) -> None:
+        app_pass = "App@Neon#Pass/1?%2&99"
+        migrate_pass = "Mig@Neon#Pass/2?%3&88"
+        pooler_host = "ep-cool-pooler.us-east-2.aws.neon.tech"
+        direct_host = "ep-cool-direct.us-east-2.aws.neon.tech"
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            write_dir = root / "secrets"
+            base_env, vault_env = self._write_env_files(
+                root,
+                [
+                    "PORT=3000",
+                    "NODE_ENV=production",
+                    "POSTGRES_CLOUD_ENABLED=true",
+                    f"POSTGRES_POOLER_HOST={pooler_host}",
+                    f"POSTGRES_DIRECT_HOST={direct_host}",
+                    "POSTGRES_PORT=5432",
+                    "POSTGRES_DB=mailox_cloud",
+                    "POSTGRES_URL_PARAMS=sslmode=require",
+                ],
+            )
+            fake_client = FakeSecretsClient(
+                {
+                    "alpha-home-01-mailox-postgres-password": _make_bundle(
+                        self.VALID_PG_PASS
+                    ),
+                    "alpha-home-01-mailox-neon-app-postgres-password": _make_bundle(
+                        app_pass
+                    ),
+                    "alpha-home-01-mailox-neon-migrate-postgres-password": _make_bundle(
+                        migrate_pass
+                    ),
+                    "alpha-home-01-mailox-jwt-secret": _make_bundle(
+                        self.VALID_JWT
+                    ),
+                }
+            )
+
+            summary = fetch_mod.materialize_secrets(
+                manifest_path=MANIFEST_PATH,
+                base_env_path=base_env,
+                vault_env_path=vault_env,
+                write_dir=write_dir,
+                target="all",
+                allow_non_ram_for_test=True,
+                client_factory=lambda: fake_client,
+            )
+
+            self.assertIn(
+                "alpha-home-01-mailox-neon-app-postgres-password",
+                summary["fetched_secrets"],
+            )
+            self.assertIn(
+                "alpha-home-01-mailox-neon-migrate-postgres-password",
+                summary["fetched_secrets"],
+            )
+
+            expected_app_url = (
+                "postgresql://mailox_app:"
+                "App%40Neon%23Pass%2F1%3F%252%2699"
+                f"@{pooler_host}:5432/mailox_cloud?sslmode=require"
+            )
+            expected_migrate_url = (
+                "postgresql://mailox_migrate:"
+                "Mig%40Neon%23Pass%2F2%3F%253%2688"
+                f"@{direct_host}:5432/mailox_cloud?sslmode=require"
+            )
+
+            for svc in ("backend.env", "worker.env"):
+                svc_env = fetch_mod.parse_env_file(write_dir / svc)
+                self.assertEqual(svc_env["POSTGRES_URL"], expected_app_url)
+                self.assertEqual(svc_env["POSTGRES_APP_PASSWORD"], app_pass)
+                self.assertNotIn("POSTGRES_MIGRATE_PASSWORD", svc_env)
+
+            migrate_env = fetch_mod.parse_env_file(write_dir / "migrate.env")
+            self.assertEqual(migrate_env["POSTGRES_URL"], expected_migrate_url)
+            self.assertEqual(
+                migrate_env["POSTGRES_MIGRATE_PASSWORD"], migrate_pass
+            )
+            self.assertNotIn("POSTGRES_APP_PASSWORD", migrate_env)
+
+            web_env = fetch_mod.parse_env_file(write_dir / "web.env")
+            self.assertEqual(set(web_env.keys()), {"PORT", "NODE_ENV"})
+            for forbidden in (
+                "POSTGRES_URL",
+                "POSTGRES_PASSWORD",
+                "POSTGRES_APP_PASSWORD",
+                "POSTGRES_MIGRATE_PASSWORD",
+                "JWT_SECRET",
+            ):
+                self.assertNotIn(forbidden, web_env)
+
+            # Target-scoped materialization fetches only that target's Neon secret
+            scoped_backend_dir = root / "scoped_backend"
+            scoped_backend = fetch_mod.materialize_secrets(
+                manifest_path=MANIFEST_PATH,
+                base_env_path=base_env,
+                vault_env_path=vault_env,
+                write_dir=scoped_backend_dir,
+                target="backend",
+                allow_non_ram_for_test=True,
+                client_factory=lambda: fake_client,
+            )
+            self.assertIn(
+                "alpha-home-01-mailox-neon-app-postgres-password",
+                scoped_backend["fetched_secrets"],
+            )
+            self.assertNotIn(
+                "alpha-home-01-mailox-neon-migrate-postgres-password",
+                scoped_backend["fetched_secrets"],
+            )
+
+            # os.environ allowlist and default ?sslmode=require when POSTGRES_URL_PARAMS omitted
+            env_base_override = root / "prod_override.env"
+            env_base_override.write_text(
+                "PORT=3000\nNODE_ENV=production\n", encoding="utf-8"
+            )
+            env_out = root / "env_out"
+            env_updates = {
+                "POSTGRES_CLOUD_ENABLED": "true",
+                "POSTGRES_POOLER_HOST": "env-pooler.neon.tech",
+                "POSTGRES_DIRECT_HOST": "env-direct.neon.tech",
+                "POSTGRES_APP_USER": "custom_app",
+                "POSTGRES_MIGRATE_USER": "custom_migrate",
+                "POSTGRES_DB": "custom_db",
+            }
+            old_env = {k: os.environ.get(k) for k in env_updates}
+            try:
+                os.environ.update(env_updates)
+                fetch_mod.materialize_secrets(
+                    manifest_path=MANIFEST_PATH,
+                    base_env_path=env_base_override,
+                    vault_env_path=vault_env,
+                    write_dir=env_out,
+                    target="all",
+                    allow_non_ram_for_test=True,
+                    client_factory=lambda: fake_client,
+                )
+            finally:
+                for k, prev in old_env.items():
+                    if prev is None:
+                        os.environ.pop(k, None)
+                    else:
+                        os.environ[k] = prev
+
+            env_backend = fetch_mod.parse_env_file(env_out / "backend.env")
+            env_migrate = fetch_mod.parse_env_file(env_out / "migrate.env")
+            self.assertTrue(
+                env_backend["POSTGRES_URL"].startswith(
+                    "postgresql://custom_app:"
+                )
+            )
+            self.assertIn("@env-pooler.neon.tech:5432/custom_db?sslmode=require", env_backend["POSTGRES_URL"])
+            self.assertTrue(
+                env_migrate["POSTGRES_URL"].startswith(
+                    "postgresql://custom_migrate:"
+                )
+            )
+            self.assertIn("@env-direct.neon.tech:5432/custom_db?sslmode=require", env_migrate["POSTGRES_URL"])
+
+    def test_postgres_cloud_build_derived_urls_and_override(self) -> None:
+        manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+
+        app_derived = fetch_mod.build_derived_urls(
+            manifest,
+            {
+                "POSTGRES_CLOUD_ENABLED": "true",
+                "POSTGRES_POOLER_HOST": "pooler.neon.tech",
+                "POSTGRES_DB": "mailox",
+            },
+            {"POSTGRES_APP_PASSWORD": "app!pass#word@1234"},
+            ["backend", "worker"],
+        )
+        self.assertEqual(
+            app_derived["POSTGRES_URL"],
+            (
+                "postgresql://mailox_app:app%21pass%23word%401234@pooler.neon.tech:5432/mailox?sslmode=require",
+                ["backend", "worker"],
+            ),
+        )
+
+        migrate_derived = fetch_mod.build_derived_urls(
+            manifest,
+            {
+                "POSTGRES_CLOUD_ENABLED": "true",
+                "POSTGRES_DIRECT_HOST": "direct.neon.tech",
+                "POSTGRES_DB": "mailox",
+                "POSTGRES_URL_PARAMS": "sslmode=require",
+            },
+            {"POSTGRES_MIGRATE_PASSWORD": "mig!pass#word@5678"},
+            ["migrate"],
+        )
+        self.assertEqual(
+            migrate_derived["POSTGRES_URL"],
+            (
+                "postgresql://mailox_migrate:mig%21pass%23word%405678@direct.neon.tech:5432/mailox?sslmode=require",
+                ["migrate"],
+            ),
+        )
+
+        # Missing cloud host fails fast instead of falling back to mailox-postgres
+        with self.assertRaises(fetch_mod.SecretValidationError):
+            fetch_mod.build_derived_urls(
+                manifest,
+                {"POSTGRES_CLOUD_ENABLED": "true"},
+                {"POSTGRES_APP_PASSWORD": "app!pass#word@1234"},
+                ["backend"],
+            )
+
+        # Non-cloud mode supports POSTGRES_URL_OVERRIDE and POSTGRES_URL_PARAMS
+        overridden = fetch_mod.build_derived_urls(
+            manifest,
+            {
+                "POSTGRES_CLOUD_ENABLED": "false",
+                "POSTGRES_URL_OVERRIDE": "postgresql://custom_pg@pg.example.internal:5433/mailox_custom",
+                "POSTGRES_URL_PARAMS": "sslmode=verify-full",
+            },
+            {"POSTGRES_PASSWORD": "pg!pass#word@9999"},
+            ["backend"],
+        )
+        self.assertEqual(
+            overridden["POSTGRES_URL"][0],
+            "postgresql://custom_pg:pg%21pass%23word%409999@pg.example.internal:5433/mailox_custom?sslmode=verify-full",
+        )
+
     def test_fetch_parser_supports_config_alias(self) -> None:
         parser = fetch_mod.build_parser()
         args = parser.parse_args(["--config", str(MANIFEST_PATH), "--check-only"])

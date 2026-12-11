@@ -5,7 +5,7 @@ export PATH="/usr/local/bin:/usr/bin:/bin${PATH:+:$PATH}"
 
 if [[ "$(id -u)" -eq 0 ]] && id -u mailox >/dev/null 2>&1; then
     fwd_env=()
-    for var in RELEASE_REVISION WEB_IMAGE_DIGEST BACKEND_IMAGE_DIGEST MIGRATE_IMAGE_DIGEST OCI_PIN_VERSIONS_FILE SKIP_PUBLIC MAILOX_DEPLOY_LOCKED; do
+    for var in RELEASE_REVISION WEB_IMAGE_DIGEST BACKEND_IMAGE_DIGEST MIGRATE_IMAGE_DIGEST OCI_PIN_VERSIONS_FILE SKIP_PUBLIC MAILOX_DEPLOY_LOCKED POSTGRES_CLOUD_ENABLED; do
         if [[ -n "${!var+x}" ]]; then
             fwd_env+=("${var}=${!var}")
         fi
@@ -311,11 +311,21 @@ load_env_safe() {
     done < "$env_file"
 }
 
+POSTGRES_CLOUD_ENABLED_OVERRIDE="${POSTGRES_CLOUD_ENABLED:-}"
+
 OCI_VAULT_ENV="${MAILOX_ENV_DIR}/oci-vault.env"
 load_env_safe "$OCI_VAULT_ENV"
 
 PROD_ENV="${MAILOX_ENV_DIR}/prod.env"
 load_env_safe "$PROD_ENV"
+
+if [[ -n "$POSTGRES_CLOUD_ENABLED_OVERRIDE" ]]; then
+    POSTGRES_CLOUD_ENABLED="$POSTGRES_CLOUD_ENABLED_OVERRIDE"
+elif [[ -z "${POSTGRES_CLOUD_ENABLED:-}" && -f "$PROD_ENV" ]]; then
+    POSTGRES_CLOUD_ENABLED="$(parse_env_value "$PROD_ENV" "POSTGRES_CLOUD_ENABLED")"
+fi
+POSTGRES_CLOUD_ENABLED="${POSTGRES_CLOUD_ENABLED:-false}"
+POSTGRES_CLOUD_ENABLED="${POSTGRES_CLOUD_ENABLED,,}"
 
 resolve_image_and_revision() {
     local repo="$1"
@@ -383,38 +393,47 @@ fi
 "${MAILOX_BIN_DIR}/fetch-oci-secrets.py" "${fetch_args[@]}"
 ensure_database_url_in_env_dir "$RAM_DIR"
 
-for required_env in postgres.env migrate.env backend.env mail-worker.env web.env; do
+for required_env in migrate.env backend.env mail-worker.env web.env; do
     if [[ ! -f "${RAM_DIR}/${required_env}" ]]; then
         echo "ERROR: fetch-oci-secrets.py did not generate ${RAM_DIR}/${required_env}." >&2
         exit 1
     fi
 done
 
-# Ensure mailox-postgres is running and healthy before password checks or migrations
-if systemctl --user list-unit-files mailox-postgres.service >/dev/null 2>&1; then
-    systemctl --user start mailox-postgres.service
-fi
-
-PG_USER="$(parse_env_value "${RAM_DIR}/postgres.env" "POSTGRES_USER")"
-PG_DB="$(parse_env_value "${RAM_DIR}/postgres.env" "POSTGRES_DB")"
-PG_USER="${PG_USER:-mailox}"
-PG_DB="${PG_DB:-mailox}"
-
-echo "[deploy] Waiting for mailox-postgres readiness..."
-pg_ready=0
-for ((i = 1; i <= 30; i++)); do
-    if podman exec mailox-postgres pg_isready -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1; then
-        pg_ready=1
-        break
-    fi
-    sleep 2
-done
-if [[ "$pg_ready" -ne 1 ]]; then
-    echo "ERROR: mailox-postgres did not become ready in time." >&2
+if [[ "$POSTGRES_CLOUD_ENABLED" != "true" && ! -f "${RAM_DIR}/postgres.env" ]]; then
+    echo "ERROR: fetch-oci-secrets.py did not generate ${RAM_DIR}/postgres.env." >&2
     exit 1
 fi
 
-# Check for secret version changes and rotate live PostgreSQL password if changed
+if [[ "$POSTGRES_CLOUD_ENABLED" == "true" ]]; then
+    echo "[deploy] Neon cloud PostgreSQL is active (POSTGRES_CLOUD_ENABLED=true); skipping mailox-postgres.service start, pg_isready check, and local container password rotation (local mailox-postgres-data is preserved)."
+else
+    # Ensure mailox-postgres is running and healthy before password checks or migrations
+    if systemctl --user list-unit-files mailox-postgres.service >/dev/null 2>&1; then
+        systemctl --user start mailox-postgres.service
+    fi
+
+    PG_USER="$(parse_env_value "${RAM_DIR}/postgres.env" "POSTGRES_USER")"
+    PG_DB="$(parse_env_value "${RAM_DIR}/postgres.env" "POSTGRES_DB")"
+    PG_USER="${PG_USER:-mailox}"
+    PG_DB="${PG_DB:-mailox}"
+
+    echo "[deploy] Waiting for mailox-postgres readiness..."
+    pg_ready=0
+    for ((i = 1; i <= 30; i++)); do
+        if podman exec mailox-postgres pg_isready -U "$PG_USER" -d "$PG_DB" >/dev/null 2>&1; then
+            pg_ready=1
+            break
+        fi
+        sleep 2
+    done
+    if [[ "$pg_ready" -ne 1 ]]; then
+        echo "ERROR: mailox-postgres did not become ready in time." >&2
+        exit 1
+    fi
+fi
+
+# Check for secret version changes and rotate live local PostgreSQL password if changed
 if [[ -f "$CURRENT_SECRETS_FILE" ]]; then
     secrets_changed=0
     if ! python3 -c '
@@ -434,12 +453,14 @@ with open(sys.argv[1], encoding="utf-8") as f1, open(sys.argv[2], encoding="utf-
             --versions-file "$CURRENT_SECRETS_FILE"
         ensure_database_url_in_env_dir "$PREV_RAM_DIR"
 
-        OLD_PG_PASS="$(parse_env_value "${PREV_RAM_DIR}/postgres.env" "POSTGRES_PASSWORD")"
-        NEW_PG_PASS="$(parse_env_value "${RAM_DIR}/postgres.env" "POSTGRES_PASSWORD")"
-        if [[ -n "$OLD_PG_PASS" && -n "$NEW_PG_PASS" && "$OLD_PG_PASS" != "$NEW_PG_PASS" ]]; then
-            echo "[deploy] Rotating PostgreSQL application role password..."
-            rotate_postgres_password "$PG_USER" "$PG_DB" "$OLD_PG_PASS" "$NEW_PG_PASS"
-            PG_PASSWORD_ROTATED=1
+        if [[ "$POSTGRES_CLOUD_ENABLED" != "true" ]]; then
+            OLD_PG_PASS="$(parse_env_value "${PREV_RAM_DIR}/postgres.env" "POSTGRES_PASSWORD")"
+            NEW_PG_PASS="$(parse_env_value "${RAM_DIR}/postgres.env" "POSTGRES_PASSWORD")"
+            if [[ -n "$OLD_PG_PASS" && -n "$NEW_PG_PASS" && "$OLD_PG_PASS" != "$NEW_PG_PASS" ]]; then
+                echo "[deploy] Rotating PostgreSQL application role password..."
+                rotate_postgres_password "$PG_USER" "$PG_DB" "$OLD_PG_PASS" "$NEW_PG_PASS"
+                PG_PASSWORD_ROTATED=1
+            fi
         fi
     fi
 fi
