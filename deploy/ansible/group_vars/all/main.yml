@@ -25,7 +25,7 @@ postgres_host: mailox-postgres
 postgres_port: 5432
 postgres_db: mailox
 postgres_user: mailox
-postgres_cloud_enabled: "false"
+postgres_cloud_enabled: "true"
 postgres_pooler_host: "ep-weathered-bread-bipga2jv-pooler.c-5.ap-southeast-1.aws.neon.tech"
 postgres_direct_host: "ep-weathered-bread-bipga2jv.c-5.ap-southeast-1.aws.neon.tech"
 postgres_app_user: "mailox_app"

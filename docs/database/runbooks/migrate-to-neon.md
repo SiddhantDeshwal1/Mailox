@@ -266,14 +266,19 @@ Keep the local `mailox-postgres-data` volume completely untouched.
        --file=/dump/mailox_cutover.dump
    ```
 
-3. Restore atomically into Neon `production` direct endpoint as `mailox_migrate`:
+3. Restore atomically into Neon `production` direct endpoint as `mailox_migrate` (filtering out pre-installed `EXTENSION pgcrypto` / `COMMENT ON EXTENSION pgcrypto` entries from the `pg_restore -l` list because `pgcrypto` `1.4` is already installed and owned by `mailox_owner`):
 
    ```bash
+   pg_restore -l "${RAM_WORK}/mailox_cutover.dump" \
+     | grep -v -E '^[0-9]+; [0-9]+ [0-9]+ (EXTENSION|COMMENT) - (EXTENSION )?pgcrypto' \
+     > "${RAM_WORK}/restore.list"
+
    PGSSLMODE=require pg_restore \
      --host=ep-weathered-bread-bipga2jv.c-5.ap-southeast-1.aws.neon.tech \
      --port=5432 \
      --username=mailox_migrate \
      --dbname=mailox \
+     --use-list="${RAM_WORK}/restore.list" \
      --single-transaction \
      --no-owner \
      --no-privileges \

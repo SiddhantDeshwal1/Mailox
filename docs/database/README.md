@@ -4,7 +4,7 @@ This document covers the **Neon PostgreSQL 18.7** cloud database architecture (`
 
 ## 1. PostgreSQL Architecture (Neon PostgreSQL 18.7 & Local Transition)
 
-Mailox is transitioning from the local rootless Podman Quadlet (`mailox-postgres`, PostgreSQL 16 Alpine) to **Neon PostgreSQL 18.7**, controlled by the `POSTGRES_CLOUD_ENABLED` runtime toggle.
+Mailox production (`alpha-home-01`) runs on **Neon PostgreSQL 18.7** (`POSTGRES_CLOUD_ENABLED=true`), while retaining the transitional local rootless Podman Quadlet (`mailox-postgres`, PostgreSQL 16 Alpine, `POSTGRES_CLOUD_ENABLED=false`) stopped on host during the rollback hold window.
 
 ### Neon PostgreSQL 18.7 Cloud Target (`POSTGRES_CLOUD_ENABLED=true`)
 

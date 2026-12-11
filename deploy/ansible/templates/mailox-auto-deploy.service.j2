@@ -1,7 +1,12 @@
 [Unit]
 Description=Mailox Multi-Service Pull & Deploy
+{% if (postgres_cloud_enabled | default('false') | string | lower) != 'true' %}
 After=network-online.target mailox-postgres.service
 Wants=network-online.target mailox-postgres.service
+{% else %}
+After=network-online.target
+Wants=network-online.target
+{% endif %}
 
 [Service]
 Type=oneshot
