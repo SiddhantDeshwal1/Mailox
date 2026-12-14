@@ -37,6 +37,52 @@ import type {
   ThreadMutationInput,
 } from "@/lib/mail/types";
 import { useAuthStore } from "@/stores/authStore";
+import {
+  ClientTtlCache,
+  clearAllClientCaches,
+  isClientCacheEnabled,
+  registerClientCache,
+} from "@/lib/cache";
+
+export { clearAllClientCaches };
+
+const authCapabilitiesCache = registerClientCache(
+  new ClientTtlCache<AuthCapabilities>({ maxEntries: 4, defaultTtlMs: 30_000 })
+);
+const mailApiCache = registerClientCache(
+  new ClientTtlCache<unknown>({ maxEntries: 250, defaultTtlMs: 15_000 })
+);
+
+const AUTH_CAPABILITIES_TTL_MS = 30_000;
+const MAIL_ACCOUNTS_TTL_MS = 15_000;
+const MAIL_LABELS_TTL_MS = 15_000;
+const MAIL_COUNTS_TTL_MS = 15_000;
+const MAIL_PREFERENCES_TTL_MS = 30_000;
+const MAIL_THREADS_TTL_MS = 8_000;
+const MAIL_THREAD_DETAIL_TTL_MS = 30_000;
+
+export function invalidateMailCache(options?: { threadId?: string }): void {
+  mailApiCache.invalidate("accounts");
+  mailApiCache.invalidatePrefix("labels:");
+  mailApiCache.invalidatePrefix("counts:");
+  mailApiCache.invalidatePrefix("threads:");
+  if (options?.threadId) {
+    mailApiCache.invalidate(`thread:${options.threadId}`);
+  } else {
+    mailApiCache.invalidatePrefix("thread:");
+  }
+}
+
+async function cachedMailGet<T>(
+  key: string,
+  ttlMs: number,
+  fetcher: () => Promise<T>
+): Promise<T> {
+  if (!isClientCacheEnabled()) {
+    return fetcher();
+  }
+  return mailApiCache.getOrFetch<T>(key, ttlMs, fetcher);
+}
 
 export type { StartSignupInput };
 
@@ -431,40 +477,66 @@ export async function apiFetch(
  * Fetches enabled authentication capabilities and fails closed on any error.
  */
 export async function fetchAuthCapabilities(): Promise<AuthCapabilities> {
-  try {
-    const response = await fetch("/api/v1/auth/capabilities", {
-      method: "GET",
-      credentials: "include",
-      cache: "no-store",
-    });
+  const fetchUncached = async (): Promise<{
+    capabilities: AuthCapabilities;
+    ok: boolean;
+  }> => {
+    try {
+      const response = await fetch("/api/v1/auth/capabilities", {
+        method: "GET",
+        credentials: "include",
+        cache: "no-store",
+      });
 
-    if (!response.ok) {
-      return DEFAULT_AUTH_CAPABILITIES;
+      if (!response.ok) {
+        return { capabilities: DEFAULT_AUTH_CAPABILITIES, ok: false };
+      }
+
+      const payload = await safeReadJson(response);
+      if (!payload || typeof payload !== "object") {
+        return { capabilities: DEFAULT_AUTH_CAPABILITIES, ok: false };
+      }
+
+      const data = payload as Record<string, unknown>;
+      return {
+        ok: true,
+        capabilities: {
+          email_signup_enabled: Boolean(data.email_signup_enabled),
+          google_oauth_enabled: Boolean(data.google_oauth_enabled),
+          github_oauth_enabled: Boolean(data.github_oauth_enabled),
+          ...(data.login_otp_required !== undefined
+            ? { login_otp_required: Boolean(data.login_otp_required) }
+            : {}),
+          ...(data.gmail_connect_enabled !== undefined
+            ? { gmail_connect_enabled: Boolean(data.gmail_connect_enabled) }
+            : {}),
+          ...(data.ai_enabled !== undefined
+            ? { ai_enabled: Boolean(data.ai_enabled) }
+            : {}),
+        },
+      };
+    } catch {
+      return { capabilities: DEFAULT_AUTH_CAPABILITIES, ok: false };
     }
+  };
 
-    const payload = await safeReadJson(response);
-    if (!payload || typeof payload !== "object") {
-      return DEFAULT_AUTH_CAPABILITIES;
-    }
-
-    const data = payload as Record<string, unknown>;
-    return {
-      email_signup_enabled: Boolean(data.email_signup_enabled),
-      google_oauth_enabled: Boolean(data.google_oauth_enabled),
-      github_oauth_enabled: Boolean(data.github_oauth_enabled),
-      ...(data.login_otp_required !== undefined
-        ? { login_otp_required: Boolean(data.login_otp_required) }
-        : {}),
-      ...(data.gmail_connect_enabled !== undefined
-        ? { gmail_connect_enabled: Boolean(data.gmail_connect_enabled) }
-        : {}),
-      ...(data.ai_enabled !== undefined
-        ? { ai_enabled: Boolean(data.ai_enabled) }
-        : {}),
-    };
-  } catch {
-    return DEFAULT_AUTH_CAPABILITIES;
+  if (!isClientCacheEnabled()) {
+    const result = await fetchUncached();
+    return result.capabilities;
   }
+
+  let shouldPersist = false;
+  const capabilities = await authCapabilitiesCache.getOrFetch(
+    "auth-capabilities",
+    AUTH_CAPABILITIES_TTL_MS,
+    async () => {
+      const result = await fetchUncached();
+      shouldPersist = result.ok;
+      return result.capabilities;
+    },
+    { shouldCache: () => shouldPersist }
+  );
+  return capabilities;
 }
 
 export async function loginWithPassword(
@@ -667,6 +739,7 @@ export async function logoutSession(): Promise<void> {
       headers,
     });
   } finally {
+    clearAllClientCaches();
     useAuthStore.getState().clearAuth();
   }
 }
@@ -1209,26 +1282,28 @@ function normalizeBackendThreadAction(action: ThreadActionType): string {
 }
 
 export async function listMailAccounts(): Promise<MailAccount[]> {
-  const payload = await apiJson<
-    | Record<string, unknown>[]
-    | {
-        accounts?: Record<string, unknown>[];
-        items?: Record<string, unknown>[];
-      }
-  >(
-    "/api/v1/mail/accounts",
-    { method: "GET", cache: "no-store" },
-    "Unable to load connected mail accounts."
-  );
+  return cachedMailGet("accounts", MAIL_ACCOUNTS_TTL_MS, async () => {
+    const payload = await apiJson<
+      | Record<string, unknown>[]
+      | {
+          accounts?: Record<string, unknown>[];
+          items?: Record<string, unknown>[];
+        }
+    >(
+      "/api/v1/mail/accounts",
+      { method: "GET", cache: "no-store" },
+      "Unable to load connected mail accounts."
+    );
 
-  const rawList = Array.isArray(payload)
-    ? payload
-    : Array.isArray(payload?.accounts)
-      ? payload.accounts
-      : Array.isArray(payload?.items)
-        ? payload.items
-        : [];
-  return rawList.map(normalizeMailAccount);
+    const rawList = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.accounts)
+        ? payload.accounts
+        : Array.isArray(payload?.items)
+          ? payload.items
+          : [];
+    return rawList.map(normalizeMailAccount);
+  });
 }
 
 export async function startGmailConnect(
@@ -1268,11 +1343,13 @@ export async function startGmailConnect(
 export async function triggerMailSync(
   accountId: string
 ): Promise<{ status: string; job_id?: string }> {
-  return apiJson<{ status: string; job_id?: string }>(
+  const result = await apiJson<{ status: string; job_id?: string }>(
     `/api/v1/mail/accounts/${encodeURIComponent(accountId)}/sync`,
     { method: "POST" },
     "Unable to trigger mailbox sync."
   );
+  invalidateMailCache();
+  return result;
 }
 
 export async function updateMailAccount(
@@ -1295,6 +1372,7 @@ export async function updateMailAccount(
     },
     "Unable to update mailbox settings."
   );
+  mailApiCache.invalidate("accounts");
   const raw =
     payload &&
     typeof payload === "object" &&
@@ -1319,25 +1397,31 @@ export async function disconnectMailAccount(accountId: string): Promise<void> {
   if (!response.ok) {
     throw await parseApiError(response, "Unable to disconnect Gmail account.");
   }
+  invalidateMailCache();
 }
 
-export async function listMailThreads(
-  params: MailThreadListParams = {},
-  signal?: AbortSignal
-): Promise<MailThreadListResponse> {
+export interface MailThreadQueryParams extends MailThreadListParams {
+  searchMode?: "cached" | "gmail";
+  mode?: "cached" | "gmail";
+  sort?: "newest" | "oldest" | "default";
+}
+
+function buildMailThreadsUrl(params: MailThreadQueryParams): string {
+  const isRemoteGmailSearch =
+    params.searchMode === "gmail" || params.mode === "gmail";
   const useSearchEndpoint =
-    Boolean(params.has_attachment !== undefined) || Boolean(params.from_email);
+    isRemoteGmailSearch ||
+    params.has_attachment !== undefined ||
+    Boolean(params.from_email);
 
   const search = new URLSearchParams();
-  if (params.folder && !useSearchEndpoint) {
-    const mappedFolder =
-      params.folder === "archive" ? "archived" : params.folder;
-    search.set("folder", mappedFolder);
+  if (params.folder) {
+    search.set("folder", params.folder);
   }
-  if (params.category && params.category !== "All") {
+  if (params.category && params.category !== "All" && !useSearchEndpoint) {
     search.set("category", params.category);
   }
-  if (params.label) {
+  if (params.label && !useSearchEndpoint) {
     search.set("label", params.label);
   }
   if (params.account_id && params.account_id !== "all") {
@@ -1352,11 +1436,18 @@ export async function listMailThreads(
   if (params.starred && !useSearchEndpoint) {
     search.set("starred", "true");
   }
+  if (isRemoteGmailSearch) {
+    search.set("mode", "gmail");
+    search.set("remote", "true");
+  }
   if (params.has_attachment !== undefined && useSearchEndpoint) {
     search.set("has_attachment", String(params.has_attachment));
   }
   if (params.from_email && useSearchEndpoint) {
     search.set("from_email", params.from_email);
+  }
+  if (params.sort && params.sort !== "default") {
+    search.set("sort", params.sort);
   }
   if (params.cursor !== undefined && params.cursor !== null) {
     search.set("cursor", String(params.cursor));
@@ -1369,8 +1460,13 @@ export async function listMailThreads(
     ? "/api/v1/mail/search"
     : "/api/v1/mail/threads";
   const query = search.toString();
-  const url = query ? `${basePath}?${query}` : basePath;
+  return query ? `${basePath}?${query}` : basePath;
+}
 
+async function fetchMailThreadsFromUrl(
+  url: string,
+  signal?: AbortSignal
+): Promise<MailThreadListResponse> {
   const payload = await apiJson<
     | Record<string, unknown>[]
     | {
@@ -1402,90 +1498,220 @@ export async function listMailThreads(
   };
 }
 
-export async function getMailLabels(accountId?: string): Promise<MailLabel[]> {
-  const url =
-    accountId && accountId !== "all"
-      ? `/api/v1/mail/labels?account_id=${encodeURIComponent(accountId)}`
-      : "/api/v1/mail/labels";
-  const payload = await apiJson<{ labels?: MailLabel[] } | MailLabel[]>(
-    url,
-    { method: "GET", cache: "no-store" },
-    "Unable to load mail labels."
-  );
-  if (Array.isArray(payload)) {
-    return payload;
+export async function listMailThreads(
+  params: MailThreadQueryParams = {},
+  signal?: AbortSignal
+): Promise<MailThreadListResponse> {
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
   }
-  return Array.isArray(payload?.labels) ? payload.labels : [];
+
+  const url = buildMailThreadsUrl(params);
+
+  if (!isClientCacheEnabled()) {
+    return fetchMailThreadsFromUrl(url, signal);
+  }
+
+  const cacheKey = `threads:${url}`;
+  if (signal) {
+    const activeSignal = signal;
+    const cached = mailApiCache.get<MailThreadListResponse>(cacheKey);
+    if (cached !== undefined) {
+      return cached;
+    }
+    return new Promise<MailThreadListResponse>((resolve, reject) => {
+      const onAbort = () => {
+        reject(new DOMException("The operation was aborted.", "AbortError"));
+      };
+      activeSignal.addEventListener("abort", onAbort, { once: true });
+      mailApiCache
+        .getOrFetch<MailThreadListResponse>(cacheKey, MAIL_THREADS_TTL_MS, () =>
+          fetchMailThreadsFromUrl(url, activeSignal)
+        )
+        .then(
+          (value) => {
+            activeSignal.removeEventListener("abort", onAbort);
+            if (!activeSignal.aborted) {
+              resolve(value);
+            }
+          },
+          (err) => {
+            activeSignal.removeEventListener("abort", onAbort);
+            if (!activeSignal.aborted) {
+              reject(err);
+            }
+          }
+        );
+    });
+  }
+
+  return mailApiCache.getOrFetch<MailThreadListResponse>(
+    cacheKey,
+    MAIL_THREADS_TTL_MS,
+    () => fetchMailThreadsFromUrl(url)
+  );
+}
+
+export async function searchMailThreads(
+  params: MailThreadQueryParams = {},
+  signal?: AbortSignal
+): Promise<MailThreadListResponse> {
+  return listMailThreads(
+    {
+      ...params,
+      searchMode: params.searchMode ?? params.mode ?? "cached",
+    },
+    signal
+  );
+}
+
+function normalizeMailLabel(raw: Record<string, unknown>): MailLabel {
+  const unreadCount = Number(
+    raw.threads_unread ?? raw.unread_count ?? raw.messages_unread ?? 0
+  );
+  const totalCount = Number(
+    raw.threads_total ?? raw.total_count ?? raw.messages_total ?? 0
+  );
+  return {
+    id: String(raw.id ?? raw.external_label_id ?? ""),
+    account_id:
+      typeof raw.account_id === "string"
+        ? raw.account_id
+        : typeof raw.mailbox_account_id === "string"
+          ? raw.mailbox_account_id
+          : undefined,
+    name: String(raw.name ?? raw.id ?? ""),
+    type: typeof raw.type === "string" ? raw.type : undefined,
+    unread_count: Number.isFinite(unreadCount) ? unreadCount : 0,
+    total_count: Number.isFinite(totalCount) ? totalCount : 0,
+  };
+}
+
+export async function getMailLabels(accountId?: string): Promise<MailLabel[]> {
+  const scope = accountId && accountId !== "all" ? accountId : "all";
+  return cachedMailGet(`labels:${scope}`, MAIL_LABELS_TTL_MS, async () => {
+    const url =
+      scope !== "all"
+        ? `/api/v1/mail/labels?account_id=${encodeURIComponent(scope)}`
+        : "/api/v1/mail/labels";
+    const payload = await apiJson<
+      { labels?: Record<string, unknown>[] } | Record<string, unknown>[]
+    >(url, { method: "GET", cache: "no-store" }, "Unable to load mail labels.");
+    const rawLabels = Array.isArray(payload)
+      ? payload
+      : Array.isArray(payload?.labels)
+        ? payload.labels
+        : [];
+    return rawLabels.map(normalizeMailLabel);
+  });
 }
 
 export async function getMailCounts(
   accountId?: string
 ): Promise<MailFolderCounts> {
-  const labels = await getMailLabels(accountId);
-  const folders: MailFolderCounts["folders"] = {};
-  const categories: MailFolderCounts["categories"] = {};
-  for (const label of labels) {
-    const key = label.name.toLowerCase();
-    const entry = {
-      total: Number(label.total_count ?? 0),
-      unread: Number(label.unread_count ?? 0),
-    };
-    folders[key] = entry;
-    categories[label.name] = entry;
-  }
-  return { folders, categories };
+  const scope = accountId && accountId !== "all" ? accountId : "all";
+  return cachedMailGet(`counts:${scope}`, MAIL_COUNTS_TTL_MS, async () => {
+    const labels = await getMailLabels(accountId);
+    const folders: MailFolderCounts["folders"] = {};
+    const categories: MailFolderCounts["categories"] = {};
+    for (const label of labels) {
+      const rawRecord = label as MailLabel & {
+        threads_unread?: number;
+        threads_total?: number;
+        messages_unread?: number;
+        messages_total?: number;
+      };
+      const unread = Number(
+        rawRecord.threads_unread ??
+          rawRecord.unread_count ??
+          rawRecord.messages_unread ??
+          0
+      );
+      const total = Number(
+        rawRecord.threads_total ??
+          rawRecord.total_count ??
+          rawRecord.messages_total ??
+          0
+      );
+      const key = label.name.toLowerCase();
+      const prevFolder = folders[key] ?? { total: 0, unread: 0 };
+      folders[key] = {
+        total: prevFolder.total + total,
+        unread: prevFolder.unread + unread,
+      };
+      if (key === "draft") {
+        const prevDrafts = folders.drafts ?? { total: 0, unread: 0 };
+        folders.drafts = {
+          total: prevDrafts.total + total,
+          unread: prevDrafts.unread + unread,
+        };
+      }
+      const prevCategory = categories[label.name] ?? { total: 0, unread: 0 };
+      categories[label.name] = {
+        total: prevCategory.total + total,
+        unread: prevCategory.unread + unread,
+      };
+    }
+    return { folders, categories };
+  });
 }
 
 export async function getMailThread(
   threadId: string
 ): Promise<MailThreadDetail> {
-  const payload = await apiJson<
-    | {
-        thread?: Record<string, unknown>;
-        messages?: Record<string, unknown>[];
+  return cachedMailGet(
+    `thread:${threadId}`,
+    MAIL_THREAD_DETAIL_TTL_MS,
+    async () => {
+      const payload = await apiJson<
+        | {
+            thread?: Record<string, unknown>;
+            messages?: Record<string, unknown>[];
+          }
+        | Record<string, unknown>
+      >(
+        `/api/v1/mail/threads/${encodeURIComponent(threadId)}`,
+        { method: "GET", cache: "no-store" },
+        "Unable to load conversation thread."
+      );
+
+      if (
+        payload &&
+        typeof payload === "object" &&
+        "thread" in payload &&
+        payload.thread
+      ) {
+        const summary = normalizeThreadSummary(
+          payload.thread as Record<string, unknown>
+        );
+        const messages = Array.isArray(payload.messages)
+          ? (payload.messages as Record<string, unknown>[]).map(
+              normalizeMailMessage
+            )
+          : [];
+        return {
+          ...summary,
+          messages,
+        };
       }
-    | Record<string, unknown>
-  >(
-    `/api/v1/mail/threads/${encodeURIComponent(threadId)}`,
-    { method: "GET", cache: "no-store" },
-    "Unable to load conversation thread."
+
+      const raw = payload as Record<string, unknown>;
+      const summary = normalizeThreadSummary(raw);
+      const messages = Array.isArray(raw.messages)
+        ? (raw.messages as Record<string, unknown>[]).map(normalizeMailMessage)
+        : [];
+      return {
+        ...summary,
+        messages,
+      };
+    }
   );
-
-  if (
-    payload &&
-    typeof payload === "object" &&
-    "thread" in payload &&
-    payload.thread
-  ) {
-    const summary = normalizeThreadSummary(
-      payload.thread as Record<string, unknown>
-    );
-    const messages = Array.isArray(payload.messages)
-      ? (payload.messages as Record<string, unknown>[]).map(
-          normalizeMailMessage
-        )
-      : [];
-    return {
-      ...summary,
-      messages,
-    };
-  }
-
-  const raw = payload as Record<string, unknown>;
-  const summary = normalizeThreadSummary(raw);
-  const messages = Array.isArray(raw.messages)
-    ? (raw.messages as Record<string, unknown>[]).map(normalizeMailMessage)
-    : [];
-  return {
-    ...summary,
-    messages,
-  };
 }
 
 export async function batchMutateMailThreads(
   input: BatchThreadMutationInput
 ): Promise<{ ok: boolean; updated_count: number }> {
-  return apiJson<{ ok: boolean; updated_count: number }>(
+  const result = await apiJson<{ ok: boolean; updated_count: number }>(
     "/api/v1/mail/threads/batch",
     {
       method: "POST",
@@ -1499,6 +1725,13 @@ export async function batchMutateMailThreads(
     },
     "Unable to update selected conversations."
   );
+  mailApiCache.invalidatePrefix("threads:");
+  mailApiCache.invalidatePrefix("labels:");
+  mailApiCache.invalidatePrefix("counts:");
+  for (const tid of input.thread_ids) {
+    mailApiCache.invalidate(`thread:${tid}`);
+  }
+  return result;
 }
 
 export async function mutateMailThread(
@@ -1516,7 +1749,7 @@ export async function mutateMailThread(
 export async function reclassifyMailThread(
   threadId: string
 ): Promise<MailClassification> {
-  return apiJson<MailClassification>(
+  const result = await apiJson<MailClassification>(
     "/api/v1/ai/classify",
     {
       method: "POST",
@@ -1525,6 +1758,9 @@ export async function reclassifyMailThread(
     },
     "Unable to classify conversation."
   );
+  mailApiCache.invalidate(`thread:${threadId}`);
+  mailApiCache.invalidatePrefix("threads:");
+  return result;
 }
 
 function parseDispositionFilename(header: string | null): string | null {
@@ -1710,6 +1946,9 @@ export async function createMailDraft(
     payload && "draft" in payload && payload.draft
       ? (payload.draft as Record<string, unknown>)
       : (payload as Record<string, unknown>);
+  mailApiCache.invalidatePrefix("threads:");
+  mailApiCache.invalidatePrefix("labels:");
+  mailApiCache.invalidatePrefix("counts:");
   return normalizeDraft(raw);
 }
 
@@ -1742,6 +1981,7 @@ export async function updateMailDraft(
     payload && "draft" in payload && payload.draft
       ? (payload.draft as Record<string, unknown>)
       : (payload as Record<string, unknown>);
+  mailApiCache.invalidatePrefix("threads:");
   return normalizeDraft(raw);
 }
 
@@ -1753,6 +1993,9 @@ export async function deleteMailDraft(draftId: string): Promise<void> {
   if (!response.ok) {
     throw await parseApiError(response, "Unable to discard draft.");
   }
+  mailApiCache.invalidatePrefix("threads:");
+  mailApiCache.invalidatePrefix("labels:");
+  mailApiCache.invalidatePrefix("counts:");
 }
 
 export async function sendMailMessage(
@@ -1792,6 +2035,16 @@ export async function sendMailMessage(
     payload && "send_job" in payload && payload.send_job
       ? (payload.send_job as Record<string, unknown>)
       : (payload as Record<string, unknown>);
+  const resolvedThreadId =
+    typeof raw.thread_id === "string"
+      ? raw.thread_id
+      : (input.thread_id ?? null);
+  mailApiCache.invalidatePrefix("threads:");
+  mailApiCache.invalidatePrefix("labels:");
+  mailApiCache.invalidatePrefix("counts:");
+  if (resolvedThreadId) {
+    mailApiCache.invalidate(`thread:${resolvedThreadId}`);
+  }
   return {
     id: String(raw.id ?? raw.job_id ?? ""),
     status: String(raw.status ?? "queued"),
@@ -1860,51 +2113,56 @@ export async function cancelScheduledMessage(
   if (!response.ok) {
     throw await parseApiError(response, "Unable to cancel scheduled send.");
   }
+  mailApiCache.invalidatePrefix("threads:");
 }
 
 export async function getMailPreferences(): Promise<MailPreferences> {
-  const payload = await apiJson<
-    Record<string, unknown> | { preferences?: Record<string, unknown> }
-  >(
-    "/api/v1/mail/preferences",
-    { method: "GET", cache: "no-store" },
-    "Unable to load workspace mail preferences."
-  );
-  const raw =
-    payload && "preferences" in payload && payload.preferences
-      ? (payload.preferences as Record<string, unknown>)
-      : (payload as Record<string, unknown>);
-  return {
-    timezone:
-      typeof raw.timezone === "string"
-        ? raw.timezone
-        : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
-    block_remote_images:
-      raw.block_remote_images === undefined
-        ? true
-        : Boolean(raw.block_remote_images),
-    ai_consent_granted: Boolean(raw.ai_consent_granted),
-    ai_auto_classify:
-      raw.ai_auto_classify === undefined ? true : Boolean(raw.ai_auto_classify),
-    ai_auto_summarize: Boolean(raw.ai_auto_summarize),
-    ai_confidence_threshold:
-      typeof raw.ai_confidence_threshold === "number"
-        ? raw.ai_confidence_threshold
-        : undefined,
-    undo_send_seconds:
-      typeof raw.undo_send_seconds === "number"
-        ? raw.undo_send_seconds
-        : undefined,
-    default_account_id:
-      typeof raw.default_account_id === "string"
-        ? raw.default_account_id
-        : null,
-    signature: typeof raw.signature === "string" ? raw.signature : null,
-    density:
-      raw.density === "compact" || raw.density === "comfortable"
-        ? raw.density
-        : "comfortable",
-  };
+  return cachedMailGet("preferences", MAIL_PREFERENCES_TTL_MS, async () => {
+    const payload = await apiJson<
+      Record<string, unknown> | { preferences?: Record<string, unknown> }
+    >(
+      "/api/v1/mail/preferences",
+      { method: "GET", cache: "no-store" },
+      "Unable to load workspace mail preferences."
+    );
+    const raw =
+      payload && "preferences" in payload && payload.preferences
+        ? (payload.preferences as Record<string, unknown>)
+        : (payload as Record<string, unknown>);
+    return {
+      timezone:
+        typeof raw.timezone === "string"
+          ? raw.timezone
+          : Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC",
+      block_remote_images:
+        raw.block_remote_images === undefined
+          ? true
+          : Boolean(raw.block_remote_images),
+      ai_consent_granted: Boolean(raw.ai_consent_granted),
+      ai_auto_classify:
+        raw.ai_auto_classify === undefined
+          ? true
+          : Boolean(raw.ai_auto_classify),
+      ai_auto_summarize: Boolean(raw.ai_auto_summarize),
+      ai_confidence_threshold:
+        typeof raw.ai_confidence_threshold === "number"
+          ? raw.ai_confidence_threshold
+          : undefined,
+      undo_send_seconds:
+        typeof raw.undo_send_seconds === "number"
+          ? raw.undo_send_seconds
+          : undefined,
+      default_account_id:
+        typeof raw.default_account_id === "string"
+          ? raw.default_account_id
+          : null,
+      signature: typeof raw.signature === "string" ? raw.signature : null,
+      density:
+        raw.density === "compact" || raw.density === "comfortable"
+          ? raw.density
+          : "comfortable",
+    };
+  });
 }
 
 export async function updateMailPreferences(
@@ -1941,6 +2199,7 @@ export async function updateMailPreferences(
     },
     "Unable to save mail preferences."
   );
+  mailApiCache.invalidate("preferences");
 
   const raw =
     payload && "preferences" in payload && payload.preferences
@@ -1994,6 +2253,7 @@ export async function summarizeMailThread(
     },
     "Unable to summarize conversation."
   );
+  mailApiCache.invalidate(`thread:${threadId}`);
 
   return {
     thread_id: threadId,

@@ -40,7 +40,7 @@ export function EmailDetailView({ email, fullViewHref }: EmailDetailViewProps) {
   const initials = getSenderInitials(email.senderName);
 
   return (
-    <article className="bg-card flex h-full flex-col">
+    <article className="bg-card animate-liquid-page flex h-full flex-col">
       <div className="border-hairline bg-card border-b px-6 py-5">
         <div className="flex items-start justify-between gap-4">
           <h1 className="text-ink min-w-0 flex-1 font-serif text-xl font-normal tracking-[-0.015em] sm:text-2xl">
@@ -49,12 +49,12 @@ export function EmailDetailView({ email, fullViewHref }: EmailDetailViewProps) {
           {fullViewHref ? (
             <Link
               href={fullViewHref}
-              className="border-hairline bg-paper text-ink-secondary hover:border-hairline-strong hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
+              className="border-hairline bg-paper text-ink-secondary hover:border-hairline-strong hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
             >
               <span>Open full view</span>
               <ExternalLink
                 className="text-ink-muted h-3.5 w-3.5"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
             </Link>
@@ -132,7 +132,7 @@ export function EmailDetailView({ email, fullViewHref }: EmailDetailViewProps) {
             >
               <Icon
                 className="text-ink-muted h-4 w-4"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>{label}</span>

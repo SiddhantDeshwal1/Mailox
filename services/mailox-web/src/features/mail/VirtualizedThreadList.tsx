@@ -320,7 +320,7 @@ export function VirtualizedThreadList({
     return (
       <div
         data-thread-id={thread.id}
-        className={`border-hairline border-b border-l-2 transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`border-hairline transition-liquid border-b border-l-2 motion-reduce:transition-none ${
           density === "compact" ? "px-3.5 py-2" : "px-4 py-3"
         } ${
           isActive
@@ -383,7 +383,7 @@ export function VirtualizedThreadList({
                   {thread.has_attachments ? (
                     <Paperclip
                       className="text-ink-muted h-3 w-3"
-                      strokeWidth={1.5}
+                      strokeWidth={2}
                       aria-label="Has attachments"
                     />
                   ) : null}
@@ -440,7 +440,7 @@ export function VirtualizedThreadList({
                       className={`h-3.5 w-3.5 ${
                         thread.is_starred ? "fill-amber-500 text-amber-600" : ""
                       }`}
-                      strokeWidth={1.5}
+                      strokeWidth={2}
                       aria-hidden="true"
                     />
                   </button>
@@ -450,11 +450,11 @@ export function VirtualizedThreadList({
                   href={`/inbox/${thread.id}`}
                   aria-label={`Open ${thread.subject || "conversation"} in full view`}
                   title="Open full view"
-                  className="text-ink-muted hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-6 w-6 items-center justify-center rounded focus-visible:ring-2 focus-visible:outline-none"
+                  className="text-ink-muted hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-6 w-6 items-center justify-center rounded focus-visible:ring-2 focus-visible:outline-none"
                 >
                   <ExternalLink
                     className="h-3.5 w-3.5"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 </Link>
@@ -507,9 +507,13 @@ export function VirtualizedThreadList({
                 disabled={batchBusy !== null}
                 aria-label="Archive selected"
                 title="Archive selected"
-                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
+                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink transition-liquid inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
               >
-                <Archive className="h-3.5 w-3.5" aria-hidden="true" />
+                <Archive
+                  className="h-3.5 w-3.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
                 <span className="hidden sm:inline">Archive</span>
               </button>
 
@@ -519,9 +523,13 @@ export function VirtualizedThreadList({
                 disabled={batchBusy !== null}
                 aria-label="Mark selected as read"
                 title="Mark read"
-                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
+                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink transition-liquid inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
               >
-                <MailOpen className="h-3.5 w-3.5" aria-hidden="true" />
+                <MailOpen
+                  className="h-3.5 w-3.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
                 <span className="hidden sm:inline">Read</span>
               </button>
 
@@ -531,9 +539,13 @@ export function VirtualizedThreadList({
                 disabled={batchBusy !== null}
                 aria-label="Mark selected as unread"
                 title="Mark unread"
-                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
+                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink transition-liquid inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
               >
-                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
+                <Mail
+                  className="h-3.5 w-3.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
                 <span className="hidden sm:inline">Unread</span>
               </button>
 
@@ -543,9 +555,13 @@ export function VirtualizedThreadList({
                 disabled={batchBusy !== null}
                 aria-label="Star selected"
                 title="Star"
-                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
+                className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink transition-liquid inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
               >
-                <Star className="h-3.5 w-3.5" aria-hidden="true" />
+                <Star
+                  className="h-3.5 w-3.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
               </button>
 
               <button
@@ -554,9 +570,13 @@ export function VirtualizedThreadList({
                 disabled={batchBusy !== null}
                 aria-label="Move selected to trash"
                 title="Trash"
-                className="border-hairline bg-card text-ink-secondary hover:border-negative/30 hover:bg-negative/5 hover:text-negative inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
+                className="border-hairline bg-card text-ink-secondary hover:border-negative/30 hover:bg-negative/5 hover:text-negative transition-liquid inline-flex h-7 items-center gap-1 rounded border px-2 text-xs font-medium disabled:opacity-50"
               >
-                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <Trash2
+                  className="h-3.5 w-3.5"
+                  strokeWidth={2}
+                  aria-hidden="true"
+                />
               </button>
 
               <button
@@ -574,20 +594,20 @@ export function VirtualizedThreadList({
       {isLoading && threads.length === 0 ? (
         <div
           role="status"
-          className="flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-12 text-center"
+          className="animate-liquid-page flex flex-1 flex-col items-center justify-center gap-2.5 px-6 py-12 text-center"
         >
           <Loader2
             className="text-accent h-6 w-6 animate-spin motion-reduce:animate-none"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <p className="text-ink-secondary text-xs">Loading conversations...</p>
         </div>
       ) : threads.length === 0 ? (
-        <div className="flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+        <div className="animate-liquid-page flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
           <Inbox
             className="text-ink-muted h-8 w-8"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <p className="text-ink mt-3 text-sm font-medium">{emptyTitle}</p>
@@ -645,6 +665,7 @@ export function VirtualizedThreadList({
                 {loadingMore ? (
                   <Loader2
                     className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 ) : null}

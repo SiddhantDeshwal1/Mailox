@@ -246,13 +246,13 @@ export function AttachmentPreviewModal({
               {previewKind === "pdf" || previewKind === "text" ? (
                 <FileText
                   className="h-4 w-4"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               ) : (
                 <Paperclip
                   className="h-4 w-4"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               )}
@@ -282,13 +282,13 @@ export function AttachmentPreviewModal({
                 {downloading ? (
                   <Loader2
                     className="h-3.5 w-3.5 animate-spin"
-                    strokeWidth={1.75}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 ) : (
                   <Download
                     className="h-3.5 w-3.5"
-                    strokeWidth={1.75}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 )}
@@ -302,7 +302,7 @@ export function AttachmentPreviewModal({
               aria-label="Close attachment preview"
               className="border-hairline bg-card text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
             >
-              <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -312,7 +312,7 @@ export function AttachmentPreviewModal({
             <div className="border-negative/25 bg-negative/5 text-negative max-w-md rounded-xl border p-5 text-center">
               <ShieldAlert
                 className="mx-auto h-8 w-8"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <p className="mt-3 text-sm font-medium">
@@ -327,7 +327,7 @@ export function AttachmentPreviewModal({
             <div className="text-ink-secondary flex flex-col items-center gap-2.5">
               <Loader2
                 className="text-accent h-6 w-6 animate-spin"
-                strokeWidth={1.75}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span className="text-xs font-medium">
@@ -338,7 +338,7 @@ export function AttachmentPreviewModal({
             <div className="border-negative/25 bg-negative/5 text-negative max-w-md rounded-xl border p-5 text-center">
               <AlertTriangle
                 className="mx-auto h-7 w-7"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <p className="mt-2.5 text-sm font-medium">{error}</p>
@@ -349,7 +349,7 @@ export function AttachmentPreviewModal({
               >
                 <Download
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>Download file instead</span>
@@ -376,7 +376,7 @@ export function AttachmentPreviewModal({
             <div className="border-hairline bg-card max-w-md rounded-xl border p-6 text-center">
               <Paperclip
                 className="text-ink-muted mx-auto h-8 w-8"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <p className="text-ink mt-3 text-sm font-medium">
@@ -393,7 +393,7 @@ export function AttachmentPreviewModal({
               >
                 <Download
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>Download file</span>

@@ -725,4 +725,37 @@ test.describe("mailox-web live Gmail, composer, reader & settings flows", () => 
       page.getByRole("heading", { name: /terms of service/i })
     ).toBeVisible();
   });
+
+  test("workspace sidebar switches cleanly between /inbox, /chat, /phone, and /status URLs", async ({
+    page,
+  }) => {
+    await installMailRoutes(page);
+
+    await page.goto("/inbox");
+    await expect(
+      page.getByText("Q4 Architecture Review").first()
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await page.goto("/chat");
+    await expect(page).toHaveURL(/\/chat$/);
+    await expect(
+      page.getByText("Chats").filter({ visible: true }).first()
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await page.goto("/phone");
+    await expect(page).toHaveURL(/\/phone$/);
+    await expect(
+      page.getByRole("heading", { name: /phone/i }).first()
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+
+    await page.goto("/status");
+    await expect(page).toHaveURL(/\/status$/);
+    await expect(
+      page.getByRole("heading", { name: /status/i }).first()
+    ).toBeVisible();
+    await assertNoHorizontalOverflow(page);
+  });
 });

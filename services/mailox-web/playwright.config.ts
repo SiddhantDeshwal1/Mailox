@@ -32,7 +32,7 @@ export default defineConfig({
     ? undefined
     : {
         command: useBuild
-          ? "pnpm start -- --port 3105"
+          ? "pnpm exec next start --port 3105"
           : "pnpm exec next dev --port 3105",
         url: "http://127.0.0.1:3105/api/health",
         reuseExistingServer: !process.env.CI,

@@ -99,7 +99,7 @@ export function ConnectGmailCard({
     >
       <div className="flex items-start gap-3.5">
         <div className="bg-accent-soft text-accent flex h-11 w-11 shrink-0 items-center justify-center rounded-xl">
-          <Mail className="h-5 w-5" strokeWidth={1.75} aria-hidden="true" />
+          <Mail className="h-5 w-5" strokeWidth={2} aria-hidden="true" />
         </div>
         <div className="min-w-0 space-y-1.5">
           <h1
@@ -122,7 +122,7 @@ export function ConnectGmailCard({
         >
           <AlertCircle
             className="mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <div className="space-y-1">
@@ -146,7 +146,7 @@ export function ConnectGmailCard({
         >
           <AlertCircle
             className="mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>
@@ -163,7 +163,7 @@ export function ConnectGmailCard({
         >
           <CheckCircle2
             className="mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>Gmail connected. Preparing your initial mailbox sync...</span>
@@ -177,7 +177,7 @@ export function ConnectGmailCard({
         >
           <AlertCircle
             className="mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{error}</span>
@@ -193,7 +193,7 @@ export function ConnectGmailCard({
             <span className="text-ink inline-flex items-center gap-2 font-medium">
               <Loader2
                 className="text-accent h-3.5 w-3.5 animate-spin motion-reduce:animate-none"
-                strokeWidth={1.75}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>
@@ -229,7 +229,7 @@ export function ConnectGmailCard({
           <div className="flex items-center gap-2">
             <ShieldCheck
               className="text-accent h-4 w-4 shrink-0"
-              strokeWidth={1.75}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <span className="text-ink text-xs font-semibold">
@@ -271,7 +271,7 @@ export function ConnectGmailCard({
           <li className="flex items-start gap-2">
             <Sparkles
               className="text-accent mt-0.5 h-3.5 w-3.5 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <span>
@@ -292,11 +292,11 @@ export function ConnectGmailCard({
           {connecting ? (
             <Loader2
               className="h-4 w-4 animate-spin motion-reduce:animate-none"
-              strokeWidth={1.75}
+              strokeWidth={2}
               aria-hidden="true"
             />
           ) : (
-            <Mail className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
+            <Mail className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           )}
           <span>{connecting ? "Connecting..." : "Connect Gmail"}</span>
         </button>

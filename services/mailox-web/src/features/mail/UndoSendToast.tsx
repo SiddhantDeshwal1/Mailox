@@ -101,7 +101,7 @@ export function UndoSendToast({
         <div className="flex min-w-0 items-center gap-2.5">
           <Send
             className="text-accent-soft h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <div className="min-w-0">
@@ -134,7 +134,7 @@ export function UndoSendToast({
             ) : (
               <RotateCcw
                 className="h-3.5 w-3.5"
-                strokeWidth={1.75}
+                strokeWidth={2}
                 aria-hidden="true"
               />
             )}
@@ -147,7 +147,7 @@ export function UndoSendToast({
             aria-label="Dismiss undo send notice"
             className="text-paper/70 hover:text-paper inline-flex h-8 w-8 items-center justify-center rounded-lg"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
       </div>

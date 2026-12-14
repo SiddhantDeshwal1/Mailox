@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Reply,
   ReplyAll,
+  Send,
   ShieldAlert,
   Sparkles,
   Star,
@@ -59,6 +60,10 @@ export interface ThreadReaderPaneProps {
   onReply?: (message: MailMessage) => void;
   onReplyAll?: (message: MailMessage) => void;
   onForward?: (message: MailMessage) => void;
+  onQuickReply?: (
+    bodyText: string,
+    message: MailMessage
+  ) => Promise<void> | void;
   onAction?: (
     action: ThreadActionType,
     options?: { snoozedUntil?: string; folder?: string }
@@ -136,6 +141,7 @@ export function ThreadReaderPane({
   onReply,
   onReplyAll,
   onForward,
+  onQuickReply,
   onAction,
   onGrantAiConsent,
   fullViewHref,
@@ -163,6 +169,9 @@ export function ThreadReaderPane({
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [consentPromptOpen, setConsentPromptOpen] = useState(false);
   const [consentSaving, setConsentSaving] = useState(false);
+  const [quickReplyText, setQuickReplyText] = useState("");
+  const [quickReplySending, setQuickReplySending] = useState(false);
+  const [quickReplyError, setQuickReplyError] = useState<string | null>(null);
 
   const messages = useMemo(() => thread?.messages ?? [], [thread]);
   const latestMessage = messages[messages.length - 1] ?? null;
@@ -191,6 +200,8 @@ export function ThreadReaderPane({
     setAttachmentNotice(null);
     setSummaryError(null);
     setSnoozeOpen(false);
+    setQuickReplyText("");
+    setQuickReplyError(null);
 
     if (thread.ai_summary) {
       setSummaryData({
@@ -326,10 +337,10 @@ export function ThreadReaderPane({
 
   if (isLoading) {
     return (
-      <div className="bg-card flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
+      <div className="bg-card animate-liquid-page flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center">
         <Loader2
           className="text-accent h-6 w-6 animate-spin"
-          strokeWidth={1.75}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <p className="text-ink-secondary text-sm">Loading conversation...</p>
@@ -339,10 +350,10 @@ export function ThreadReaderPane({
 
   if (error) {
     return (
-      <div className="bg-card flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+      <div className="bg-card animate-liquid-page flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
         <AlertTriangle
           className="text-negative h-7 w-7"
-          strokeWidth={1.5}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <p className="text-ink mt-3 text-sm font-medium">
@@ -353,11 +364,11 @@ export function ThreadReaderPane({
           <button
             type="button"
             onClick={onRetry}
-            className="border-hairline-strong bg-paper text-ink hover:bg-raised mt-4 inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium"
+            className="border-hairline-strong bg-paper text-ink hover:bg-raised transition-liquid mt-4 inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium"
           >
             <RefreshCw
               className="h-3.5 w-3.5"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <span>Retry</span>
@@ -369,10 +380,10 @@ export function ThreadReaderPane({
 
   if (!thread) {
     return (
-      <div className="bg-card flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
+      <div className="bg-card animate-liquid-page flex flex-1 flex-col items-center justify-center px-6 py-12 text-center">
         <Inbox
           className="text-ink-muted h-8 w-8"
-          strokeWidth={1.5}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <p className="text-ink mt-3 text-sm font-medium">
@@ -385,8 +396,32 @@ export function ThreadReaderPane({
     );
   }
 
+  async function handleQuickReplySubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (
+      !latestMessage ||
+      !onQuickReply ||
+      !quickReplyText.trim() ||
+      quickReplySending
+    ) {
+      return;
+    }
+    setQuickReplySending(true);
+    setQuickReplyError(null);
+    try {
+      await onQuickReply(quickReplyText.trim(), latestMessage);
+      setQuickReplyText("");
+    } catch (err) {
+      setQuickReplyError(
+        err instanceof Error ? err.message : "Unable to send reply."
+      );
+    } finally {
+      setQuickReplySending(false);
+    }
+  }
+
   return (
-    <article className="bg-card flex h-full min-h-0 flex-col">
+    <article className="bg-card animate-liquid-page flex h-full min-h-0 flex-col">
       <header className="border-hairline bg-card shrink-0 border-b px-4 py-4 sm:px-6 sm:py-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
@@ -395,11 +430,11 @@ export function ThreadReaderPane({
                 type="button"
                 onClick={onBack}
                 aria-label="Back to thread list"
-                className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
+                className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
               >
                 <ArrowLeft
                   className="h-4 w-4"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </button>
@@ -442,7 +477,7 @@ export function ThreadReaderPane({
                 className={`h-4 w-4 ${
                   thread.is_starred ? "fill-amber-500 text-amber-600" : ""
                 }`}
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
             </button>
@@ -450,12 +485,12 @@ export function ThreadReaderPane({
             {fullViewHref ? (
               <Link
                 href={fullViewHref}
-                className="border-hairline bg-paper text-ink-secondary hover:border-hairline-strong hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
+                className="border-hairline bg-paper text-ink-secondary hover:border-hairline-strong hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
               >
                 <span className="hidden sm:inline">Full view</span>
                 <ExternalLink
                   className="text-ink-muted h-3.5 w-3.5"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </Link>
@@ -477,7 +512,7 @@ export function ThreadReaderPane({
               >
                 <Reply
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>Reply</span>
@@ -488,11 +523,11 @@ export function ThreadReaderPane({
               <button
                 type="button"
                 onClick={() => onReplyAll(latestMessage)}
-                className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
+                className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
               >
                 <ReplyAll
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>Reply all</span>
@@ -503,11 +538,11 @@ export function ThreadReaderPane({
               <button
                 type="button"
                 onClick={() => onForward(latestMessage)}
-                className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
+                className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none motion-reduce:transition-none"
               >
                 <Forward
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>Forward</span>
@@ -520,11 +555,11 @@ export function ThreadReaderPane({
                   type="button"
                   onClick={() => void runThreadAction("archive")}
                   disabled={actionBusy !== null}
-                  className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
+                  className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
                 >
                   <Archive
                     className="h-3.5 w-3.5"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <span>Archive</span>
@@ -538,18 +573,18 @@ export function ThreadReaderPane({
                     )
                   }
                   disabled={actionBusy !== null}
-                  className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
+                  className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
                 >
                   {thread.is_read ? (
                     <Mail
                       className="h-3.5 w-3.5"
-                      strokeWidth={1.5}
+                      strokeWidth={2}
                       aria-hidden="true"
                     />
                   ) : (
                     <MailOpen
                       className="h-3.5 w-3.5"
-                      strokeWidth={1.5}
+                      strokeWidth={2}
                       aria-hidden="true"
                     />
                   )}
@@ -562,11 +597,11 @@ export function ThreadReaderPane({
                     onClick={() => setSnoozeOpen((prev) => !prev)}
                     aria-expanded={snoozeOpen}
                     disabled={actionBusy !== null}
-                    className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
+                    className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
                   >
                     <Clock
                       className="h-3.5 w-3.5"
-                      strokeWidth={1.5}
+                      strokeWidth={2}
                       aria-hidden="true"
                     />
                     <span>Snooze</span>
@@ -650,7 +685,7 @@ export function ThreadReaderPane({
                 >
                   <Trash2
                     className="h-3.5 w-3.5"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <span>Trash</span>
@@ -664,18 +699,18 @@ export function ThreadReaderPane({
               type="button"
               onClick={() => void handleSummarizeClick()}
               disabled={summaryLoading}
-              className="border-accent/25 bg-accent-soft/70 text-accent hover:bg-accent-soft focus-visible:ring-accent inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium transition-colors duration-150 focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
+              className="border-accent/25 bg-accent-soft/70 text-accent hover:bg-accent-soft focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none disabled:opacity-60 motion-reduce:transition-none"
             >
               {summaryLoading ? (
                 <Loader2
                   className="h-3.5 w-3.5 animate-spin"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               ) : (
                 <Sparkles
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               )}
@@ -696,7 +731,7 @@ export function ThreadReaderPane({
                 <div className="flex items-center gap-2">
                   <Sparkles
                     className="text-accent h-4 w-4 shrink-0"
-                    strokeWidth={1.75}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <h2 className="text-ink text-xs font-semibold">
@@ -712,7 +747,7 @@ export function ThreadReaderPane({
                   >
                     <RefreshCw
                       className={`h-3 w-3 ${summaryLoading ? "animate-spin" : ""}`}
-                      strokeWidth={1.75}
+                      strokeWidth={2}
                       aria-hidden="true"
                     />
                     <span>Refresh</span>
@@ -755,7 +790,7 @@ export function ThreadReaderPane({
                           >
                             <CheckCircle2
                               className="text-accent mt-0.5 h-3.5 w-3.5 shrink-0"
-                              strokeWidth={1.5}
+                              strokeWidth={2}
                               aria-hidden="true"
                             />
                             <span>{item}</span>
@@ -781,11 +816,7 @@ export function ThreadReaderPane({
                 aria-label="Dismiss attachment alert"
                 className="hover:opacity-75"
               >
-                <X
-                  className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
-                  aria-hidden="true"
-                />
+                <X className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           ) : null}
@@ -881,9 +912,9 @@ export function ThreadReaderPane({
                       className="text-ink-muted hover:bg-raised hover:text-ink inline-flex h-7 w-7 items-center justify-center rounded-md"
                     >
                       {isExpanded ? (
-                        <ChevronUp className="h-4 w-4" strokeWidth={1.5} />
+                        <ChevronUp className="h-4 w-4" strokeWidth={2} />
                       ) : (
-                        <ChevronDown className="h-4 w-4" strokeWidth={1.5} />
+                        <ChevronDown className="h-4 w-4" strokeWidth={2} />
                       )}
                     </button>
                   </div>
@@ -919,7 +950,7 @@ export function ThreadReaderPane({
                         <p className="text-ink-muted mb-2 flex items-center gap-1.5 text-xs font-medium">
                           <Paperclip
                             className="h-3.5 w-3.5"
-                            strokeWidth={1.5}
+                            strokeWidth={2}
                             aria-hidden="true"
                           />
                           <span>
@@ -951,19 +982,19 @@ export function ThreadReaderPane({
                                 {infected ? (
                                   <ShieldAlert
                                     className="h-3.5 w-3.5 shrink-0"
-                                    strokeWidth={1.5}
+                                    strokeWidth={2}
                                     aria-hidden="true"
                                   />
                                 ) : previewable ? (
                                   <Paperclip
                                     className="text-accent h-3.5 w-3.5 shrink-0"
-                                    strokeWidth={1.5}
+                                    strokeWidth={2}
                                     aria-hidden="true"
                                   />
                                 ) : (
                                   <Download
                                     className="text-ink-muted h-3.5 w-3.5 shrink-0"
-                                    strokeWidth={1.5}
+                                    strokeWidth={2}
                                     aria-hidden="true"
                                   />
                                 )}
@@ -990,7 +1021,7 @@ export function ThreadReaderPane({
                           >
                             <Reply
                               className="h-3.5 w-3.5"
-                              strokeWidth={1.5}
+                              strokeWidth={2}
                               aria-hidden="true"
                             />
                             <span>Reply</span>
@@ -1000,11 +1031,11 @@ export function ThreadReaderPane({
                           <button
                             type="button"
                             onClick={() => onReplyAll(message)}
-                            className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium"
+                            className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink transition-liquid inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium"
                           >
                             <ReplyAll
                               className="h-3.5 w-3.5"
-                              strokeWidth={1.5}
+                              strokeWidth={2}
                               aria-hidden="true"
                             />
                             <span>Reply all</span>
@@ -1014,11 +1045,11 @@ export function ThreadReaderPane({
                           <button
                             type="button"
                             onClick={() => onForward(message)}
-                            className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium"
+                            className="border-hairline bg-paper text-ink-secondary hover:bg-raised hover:text-ink transition-liquid inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium"
                           >
                             <Forward
                               className="h-3.5 w-3.5"
-                              strokeWidth={1.5}
+                              strokeWidth={2}
                               aria-hidden="true"
                             />
                             <span>Forward</span>
@@ -1033,6 +1064,65 @@ export function ThreadReaderPane({
           })}
         </div>
       </div>
+
+      {latestMessage && onQuickReply ? (
+        <form
+          onSubmit={(e) => void handleQuickReplySubmit(e)}
+          aria-label="Quick reply"
+          className="border-hairline bg-paper/70 shrink-0 border-t px-4 py-3 sm:px-6"
+        >
+          <div className="mx-auto max-w-3xl space-y-2">
+            {quickReplyError ? (
+              <p role="alert" className="text-negative text-xs">
+                {quickReplyError}
+              </p>
+            ) : null}
+            <div className="border-hairline bg-card focus-within:border-accent/50 transition-liquid rounded-xl border p-2.5 shadow-2xs">
+              <textarea
+                rows={2}
+                value={quickReplyText}
+                onChange={(e) => setQuickReplyText(e.target.value)}
+                aria-label="Quick reply message"
+                placeholder={`Reply to ${latestMessage.from.name || latestMessage.from.email}...`}
+                className="text-ink placeholder:text-ink-muted w-full resize-none bg-transparent text-sm leading-relaxed focus:outline-none"
+              />
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                {onReply ? (
+                  <button
+                    type="button"
+                    onClick={() => onReply(latestMessage)}
+                    className="text-ink-secondary hover:text-ink transition-liquid text-xs font-medium underline-offset-4 hover:underline"
+                  >
+                    Open full composer
+                  </button>
+                ) : (
+                  <span />
+                )}
+                <button
+                  type="submit"
+                  disabled={!quickReplyText.trim() || quickReplySending}
+                  className="bg-accent hover:bg-accent-hover focus-visible:ring-accent transition-liquid inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium text-white focus-visible:ring-2 focus-visible:outline-none disabled:opacity-50"
+                >
+                  {quickReplySending ? (
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Send
+                      className="h-3.5 w-3.5"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <span>{quickReplySending ? "Sending..." : "Send reply"}</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </form>
+      ) : null}
 
       {consentPromptOpen ? (
         <div
@@ -1051,7 +1141,7 @@ export function ThreadReaderPane({
               <div className="bg-accent-soft text-accent flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
                 <Sparkles
                   className="h-4 w-4"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </div>
@@ -1088,6 +1178,7 @@ export function ThreadReaderPane({
                 {consentSaving ? (
                   <Loader2
                     className="h-3.5 w-3.5 animate-spin"
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 ) : null}

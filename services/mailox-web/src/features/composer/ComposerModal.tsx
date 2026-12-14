@@ -272,7 +272,7 @@ function RecipientChipInput({
                 aria-label={`Remove ${recipient.email}`}
                 className="text-ink-muted hover:text-ink ml-0.5 rounded-xs"
               >
-                <X className="h-3 w-3" strokeWidth={1.75} aria-hidden="true" />
+                <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
               </button>
             </span>
           ))}
@@ -1043,7 +1043,7 @@ export function ComposerModal({
               >
                 <Sparkles
                   className="text-accent h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>AI Assist</span>
@@ -1057,11 +1057,7 @@ export function ComposerModal({
               title="Discard draft"
               className="text-ink-muted hover:bg-raised hover:text-negative inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 motion-reduce:transition-none"
             >
-              <Trash2
-                className="h-4 w-4"
-                strokeWidth={1.5}
-                aria-hidden="true"
-              />
+              <Trash2 className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
             </button>
 
             <button
@@ -1070,7 +1066,7 @@ export function ComposerModal({
               aria-label="Close composer"
               className="text-ink-secondary hover:bg-raised hover:text-ink inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 motion-reduce:transition-none"
             >
-              <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -1084,7 +1080,7 @@ export function ComposerModal({
               <div className="flex items-center gap-2">
                 <AlertTriangle
                   className="h-4 w-4 shrink-0 text-amber-700"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span className="font-medium">{conflictMessage}</span>
@@ -1097,7 +1093,7 @@ export function ComposerModal({
                 >
                   <RefreshCw
                     className="h-3 w-3"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <span>Reload server draft</span>
@@ -1381,7 +1377,7 @@ export function ComposerModal({
               >
                 <Bold
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </button>
@@ -1395,7 +1391,7 @@ export function ComposerModal({
               >
                 <Italic
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </button>
@@ -1409,7 +1405,7 @@ export function ComposerModal({
               >
                 <List
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </button>
@@ -1423,7 +1419,7 @@ export function ComposerModal({
               >
                 <Quote
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </button>
@@ -1436,7 +1432,7 @@ export function ComposerModal({
             >
               <FileText
                 className="h-3 w-3"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>{plainMode ? "Rich editor" : "Plain text"}</span>
@@ -1581,7 +1577,7 @@ export function ComposerModal({
             >
               <Paperclip
                 className="h-3.5 w-3.5"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Attach</span>
@@ -1598,7 +1594,7 @@ export function ComposerModal({
             >
               <CalendarClock
                 className="h-3.5 w-3.5"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Schedule</span>
@@ -1686,13 +1682,13 @@ export function ComposerModal({
               {sending ? (
                 <Loader2
                   className="h-3.5 w-3.5 animate-spin"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               ) : (
                 <Send
                   className="h-3.5 w-3.5"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               )}

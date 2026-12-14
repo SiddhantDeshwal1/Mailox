@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { clearAllClientCaches } from "@/lib/cache";
 import type {
   ComposerMode,
   EmailAddress,
@@ -51,6 +52,8 @@ export interface ComposerStoreState extends ComposerOpenOptions {
   mode: ComposerMode;
 }
 
+export type MailSortOrder = "default" | "newest" | "oldest";
+
 export interface MailStoreState {
   accounts: MailAccount[];
   accountsLoading: boolean;
@@ -59,6 +62,7 @@ export interface MailStoreState {
   activeCategory: MailCategory;
   searchQuery: string;
   unreadOnly: boolean;
+  sortOrder: MailSortOrder;
 
   threads: MailThreadSummary[];
   threadsLoading: boolean;
@@ -86,6 +90,7 @@ export interface MailStoreState {
   setActiveCategory: (category: MailCategory) => void;
   setSearchQuery: (query: string) => void;
   setUnreadOnly: (unreadOnly: boolean) => void;
+  setSortOrder: (sortOrder: MailSortOrder) => void;
 
   setThreads: (
     threads: MailThreadSummary[],
@@ -147,6 +152,7 @@ export const useMailStore = create<MailStoreState>((set) => ({
   activeCategory: "All",
   searchQuery: "",
   unreadOnly: false,
+  sortOrder: "default",
 
   threads: [],
   threadsLoading: false,
@@ -179,6 +185,7 @@ export const useMailStore = create<MailStoreState>((set) => ({
     set({ activeCategory, selectedThreadIds: [] }),
   setSearchQuery: (searchQuery) => set({ searchQuery }),
   setUnreadOnly: (unreadOnly) => set({ unreadOnly }),
+  setSortOrder: (sortOrder) => set({ sortOrder }),
 
   setThreads: (threads, nextCursor = null) =>
     set({ threads, nextCursor, threadsError: null }),
@@ -394,7 +401,8 @@ export const useMailStore = create<MailStoreState>((set) => ({
       return state;
     }),
 
-  reset: () =>
+  reset: () => {
+    clearAllClientCaches();
     set({
       accounts: [],
       accountsLoading: false,
@@ -403,6 +411,7 @@ export const useMailStore = create<MailStoreState>((set) => ({
       activeCategory: "All",
       searchQuery: "",
       unreadOnly: false,
+      sortOrder: "default",
       threads: [],
       threadsLoading: false,
       threadsError: null,
@@ -421,5 +430,6 @@ export const useMailStore = create<MailStoreState>((set) => ({
       sseStatus: "disconnected",
       composer: INITIAL_COMPOSER,
       aiConsentModalOpen: false,
-    }),
+    });
+  },
 }));

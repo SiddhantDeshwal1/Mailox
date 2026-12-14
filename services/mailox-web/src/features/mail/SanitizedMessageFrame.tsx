@@ -347,7 +347,7 @@ export function SanitizedMessageFrame({
           <div className="text-ink-secondary flex items-center gap-2">
             <ImageOff
               className="text-ink-muted h-4 w-4 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <span>Remote images are blocked for your privacy</span>
@@ -359,7 +359,7 @@ export function SanitizedMessageFrame({
           >
             <ShieldCheck
               className="text-accent h-3.5 w-3.5"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <span>Load remote images</span>

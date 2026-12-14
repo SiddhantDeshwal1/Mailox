@@ -301,7 +301,7 @@ function AuthenticatedEmailDetail({
             >
               <ArrowLeft
                 className="text-ink-muted h-4 w-4"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Back to Inbox</span>

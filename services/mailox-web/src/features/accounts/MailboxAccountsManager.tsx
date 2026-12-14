@@ -262,7 +262,7 @@ export function MailboxAccountsManager({
       >
         <Loader2
           className="text-accent h-4 w-4 animate-spin motion-reduce:animate-none"
-          strokeWidth={1.75}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <span>Loading connected Gmail mailboxes...</span>
@@ -294,11 +294,7 @@ export function MailboxAccountsManager({
               aria-hidden="true"
             />
           ) : (
-            <Plus
-              className="h-3.5 w-3.5"
-              strokeWidth={1.75}
-              aria-hidden="true"
-            />
+            <Plus className="h-3.5 w-3.5" strokeWidth={2} aria-hidden="true" />
           )}
           <span>Connect Gmail</span>
         </button>
@@ -311,7 +307,7 @@ export function MailboxAccountsManager({
         >
           <AlertCircle
             className="mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{error}</span>
@@ -325,7 +321,7 @@ export function MailboxAccountsManager({
         >
           <CheckCircle2
             className="mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.75}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{notice}</span>
@@ -336,7 +332,7 @@ export function MailboxAccountsManager({
         <div className="border-hairline bg-paper rounded-xl border p-5 text-center">
           <Mail
             className="text-ink-muted mx-auto h-7 w-7"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <p className="text-ink mt-2.5 text-sm font-medium">
@@ -525,7 +521,7 @@ export function MailboxAccountsManager({
               <div className="bg-negative/10 text-negative flex h-9 w-9 shrink-0 items-center justify-center rounded-lg">
                 <ShieldAlert
                   className="h-4 w-4"
-                  strokeWidth={1.75}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </div>
