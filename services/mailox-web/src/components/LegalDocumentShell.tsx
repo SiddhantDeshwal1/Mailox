@@ -115,7 +115,7 @@ export function LegalDocumentShell({
           </Link>
           <ChevronRight
             className="h-3.5 w-3.5"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <Link
@@ -126,7 +126,7 @@ export function LegalDocumentShell({
           </Link>
           <ChevronRight
             className="h-3.5 w-3.5"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span className="text-ink">{title}</span>
@@ -183,7 +183,7 @@ export function LegalDocumentShell({
                   <span>{siblingDoc.label}</span>
                   <ArrowRight
                     className="h-3 w-3"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 </Link>
@@ -199,7 +199,7 @@ export function LegalDocumentShell({
                 <span className="text-ink flex items-center gap-2 text-sm font-medium">
                   <FileText
                     className="text-accent h-4 w-4 shrink-0"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <span>Section index</span>
@@ -237,7 +237,7 @@ export function LegalDocumentShell({
                   <span>Browse all legal pages</span>
                   <ArrowRight
                     className="h-3.5 w-3.5"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 </Link>
@@ -247,7 +247,7 @@ export function LegalDocumentShell({
                 >
                   <Mail
                     className="h-3.5 w-3.5 shrink-0"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <span className="truncate">{LEGAL_CONTACT_EMAIL}</span>
@@ -278,7 +278,7 @@ export function LegalDocumentShell({
                   <span>Read {siblingDoc.label}</span>
                   <ArrowRight
                     className="h-3.5 w-3.5"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                 </Link>

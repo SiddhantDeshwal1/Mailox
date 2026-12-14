@@ -145,7 +145,7 @@ export default function PrivacyPolicyPage() {
           <div className="flex items-start gap-3">
             <ShieldCheck
               className="text-accent mt-0.5 h-5 w-5 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <div className="space-y-2 text-sm leading-relaxed">
@@ -176,7 +176,7 @@ export default function PrivacyPolicyPage() {
           <div className="flex items-start gap-3">
             <ShieldCheck
               className="text-accent mt-0.5 h-5 w-5 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <div className="space-y-2 text-sm leading-relaxed">

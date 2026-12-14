@@ -52,12 +52,12 @@ export function BrandLogo({
           height="13"
           rx="2"
           stroke="#fdfbf7"
-          strokeWidth="1.75"
+          strokeWidth="2"
         />
         <path
           d="M8.5 11L16 16.75L23.5 11"
           stroke="#fdfbf7"
-          strokeWidth="1.75"
+          strokeWidth="2"
           strokeLinecap="round"
           strokeLinejoin="round"
         />

@@ -120,7 +120,7 @@ export function CategoryBadge({
       {showSparkle ? (
         <Sparkles
           className="text-accent h-3 w-3 shrink-0"
-          strokeWidth={1.75}
+          strokeWidth={2}
           aria-hidden="true"
         />
       ) : (

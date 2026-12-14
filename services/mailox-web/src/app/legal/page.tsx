@@ -97,7 +97,7 @@ export default function LegalIndexPage() {
           </Link>
           <ChevronRight
             className="h-3.5 w-3.5"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span className="text-ink">Legal Index</span>
@@ -179,7 +179,7 @@ export default function LegalIndexPage() {
                 <div className="flex items-center gap-2.5">
                   <ShieldCheck
                     className="text-accent h-5 w-5 shrink-0"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <h3 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em]">
@@ -213,7 +213,7 @@ export default function LegalIndexPage() {
                       </span>
                       <ArrowRight
                         className="text-ink-muted group-hover:text-accent h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                         aria-hidden="true"
                       />
                     </Link>
@@ -230,7 +230,7 @@ export default function LegalIndexPage() {
                 <span>Open Privacy Policy</span>
                 <ArrowRight
                   className="h-4 w-4"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </Link>
@@ -243,7 +243,7 @@ export default function LegalIndexPage() {
                 <div className="flex items-center gap-2.5">
                   <Scale
                     className="text-accent h-5 w-5 shrink-0"
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     aria-hidden="true"
                   />
                   <h3 className="text-ink font-serif text-2xl font-normal tracking-[-0.02em]">
@@ -273,7 +273,7 @@ export default function LegalIndexPage() {
                       </span>
                       <ArrowRight
                         className="text-ink-muted group-hover:text-accent h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                         aria-hidden="true"
                       />
                     </Link>
@@ -290,7 +290,7 @@ export default function LegalIndexPage() {
                 <span>Open Terms of Service</span>
                 <ArrowRight
                   className="h-4 w-4"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
               </Link>
@@ -304,7 +304,7 @@ export default function LegalIndexPage() {
               <div className="flex items-center gap-2">
                 <FileText
                   className="text-accent h-4 w-4 shrink-0"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <h2 className="text-ink text-base font-medium">
@@ -338,7 +338,7 @@ export default function LegalIndexPage() {
             >
               <Mail
                 className="text-accent h-4 w-4 shrink-0"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>{LEGAL_CONTACT_EMAIL}</span>

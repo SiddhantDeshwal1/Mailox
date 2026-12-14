@@ -4,6 +4,8 @@
   --font-sans: var(--font-sans);
   --font-serif: var(--font-serif);
   --font-mono: var(--font-mono);
+
+  /* Mailox editorial tokens */
   --color-paper: #f7f4ee;
   --color-card: #fdfbf7;
   --color-raised: #efe9df;
@@ -18,7 +20,30 @@
   --color-hairline-strong: rgba(31, 27, 22, 0.16);
   --color-positive: #16a34a;
   --color-negative: #dc2626;
+
+  /* Semantic shadcn / Base UI tokens mapped onto Mailox warm-paper palette */
+  --color-background: #f7f4ee;
+  --color-foreground: #1f1b16;
+  --color-card-foreground: #1f1b16;
+  --color-popover: #fdfbf7;
+  --color-popover-foreground: #1f1b16;
+  --color-primary: #0f766e;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #efe9df;
+  --color-secondary-foreground: #1f1b16;
+  --color-muted: #efe9df;
+  --color-muted-foreground: #6f665b;
+  --color-accent-surface: #e6f2f0;
+  --color-accent-foreground: #1f1b16;
+  --color-destructive: #dc2626;
+  --color-destructive-foreground: #ffffff;
+  --color-border: rgba(31, 27, 22, 0.1);
+  --color-input: rgba(31, 27, 22, 0.16);
+  --color-ring: #0f766e;
+
+  --radius: 0.625rem;
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-liquid: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 @layer base {
@@ -32,21 +57,65 @@
     background-color: #e6f2f0;
     color: #0f766e;
   }
+
+  svg.lucide {
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
 }
 
 @keyframes enter-fade {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translate3d(0, 8px, 0);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes liquid-page-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.996);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes liquid-slide-in {
+  from {
+    opacity: 0;
+    transform: translate3d(10px, 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 .animate-enter {
-  animation: enter-fade 360ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: enter-fade 320ms var(--ease-liquid) both;
+}
+
+.animate-liquid-page {
+  animation: liquid-page-in 240ms var(--ease-liquid) both;
+  will-change: transform, opacity;
+}
+
+.animate-liquid-slide {
+  animation: liquid-slide-in 220ms var(--ease-liquid) both;
+}
+
+.transition-liquid {
+  transition-property:
+    transform, opacity, background-color, border-color, color, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-liquid);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -54,7 +123,14 @@
     scroll-behavior: auto;
   }
 
-  .animate-enter {
+  .animate-enter,
+  .animate-liquid-page,
+  .animate-liquid-slide {
     animation: none;
+    will-change: auto;
+  }
+
+  .transition-liquid {
+    transition-duration: 0.01ms;
   }
 }
