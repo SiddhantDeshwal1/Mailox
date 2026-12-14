@@ -29,7 +29,7 @@ export default function SignupPage() {
             >
               <ArrowLeft
                 className="h-4 w-4"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Back to home</span>

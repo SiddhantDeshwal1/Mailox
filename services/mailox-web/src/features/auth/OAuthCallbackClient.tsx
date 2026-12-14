@@ -167,7 +167,7 @@ export function OAuthCallbackClient() {
       >
         <Loader2
           className="text-accent h-6 w-6 animate-spin"
-          strokeWidth={1.5}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <div className="space-y-1">
@@ -213,7 +213,7 @@ export function OAuthCallbackClient() {
         <div className="flex items-start gap-3">
           <ShieldAlert
             className="text-negative mt-0.5 h-5 w-5 shrink-0"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <div className="space-y-2">
@@ -256,7 +256,7 @@ export function OAuthCallbackClient() {
       <div className="flex items-start gap-3">
         <AlertCircle
           className="text-negative mt-0.5 h-5 w-5 shrink-0"
-          strokeWidth={1.5}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <div className="space-y-2">
@@ -273,7 +273,7 @@ export function OAuthCallbackClient() {
         href="/login"
         className="border-hairline-strong bg-paper text-ink hover:bg-raised focus-visible:ring-accent inline-flex h-10 items-center gap-2 rounded-lg border px-4 text-sm font-medium transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
       >
-        <ArrowLeft className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+        <ArrowLeft className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
         <span>Return to sign in</span>
       </Link>
     </div>

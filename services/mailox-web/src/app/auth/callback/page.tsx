@@ -31,7 +31,7 @@ export default function AuthCallbackPage() {
               <div className="text-ink-secondary flex items-center justify-center gap-2 py-8 text-sm">
                 <Loader2
                   className="text-accent h-4 w-4 animate-spin"
-                  strokeWidth={1.5}
+                  strokeWidth={2}
                   aria-hidden="true"
                 />
                 <span>Completing authentication...</span>

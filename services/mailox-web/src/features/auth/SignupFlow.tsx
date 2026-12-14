@@ -147,7 +147,7 @@ export function SignupFlow({
       >
         <Loader2
           className="text-accent h-4 w-4 animate-spin"
-          strokeWidth={1.5}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <span>Checking registration availability...</span>
@@ -168,7 +168,7 @@ export function SignupFlow({
           <div className="flex items-start gap-3">
             <ShieldAlert
               className="text-ink-muted mt-0.5 h-4 w-4 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <div className="space-y-1.5 text-xs leading-relaxed">
@@ -242,7 +242,7 @@ export function SignupFlow({
           >
             <AlertCircle
               className="text-negative mt-0.5 h-4 w-4 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <span>{serverError}</span>
@@ -260,7 +260,7 @@ export function SignupFlow({
           <div className="relative">
             <User
               className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <input
@@ -287,7 +287,7 @@ export function SignupFlow({
           <div className="relative">
             <Mail
               className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <input
@@ -333,7 +333,7 @@ export function SignupFlow({
           <div className="relative">
             <Lock
               className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <input
@@ -381,7 +381,7 @@ export function SignupFlow({
           <div className="relative">
             <Lock
               className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <input
@@ -428,7 +428,7 @@ export function SignupFlow({
             <>
               <Loader2
                 className="h-4 w-4 animate-spin"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Sending verification code...</span>
@@ -438,7 +438,7 @@ export function SignupFlow({
               <span>Create account</span>
               <ArrowRight
                 className="h-4 w-4"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
             </>

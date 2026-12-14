@@ -52,7 +52,7 @@ export function LogoutButton({
         <>
           <Loader2
             className="h-4 w-4 shrink-0 animate-spin"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>Signing out...</span>
@@ -61,7 +61,7 @@ export function LogoutButton({
         <>
           <LogOut
             className="h-4 w-4 shrink-0"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>Sign out</span>

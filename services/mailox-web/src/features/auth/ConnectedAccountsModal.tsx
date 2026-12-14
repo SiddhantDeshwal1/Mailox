@@ -141,7 +141,7 @@ export function ConnectedAccountsPanel({
       >
         <Loader2
           className="text-accent h-4 w-4 animate-spin"
-          strokeWidth={1.5}
+          strokeWidth={2}
           aria-hidden="true"
         />
         <span>Loading connected accounts...</span>
@@ -173,7 +173,7 @@ export function ConnectedAccountsPanel({
         >
           <AlertCircle
             className="text-negative mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{error}</span>
@@ -187,7 +187,7 @@ export function ConnectedAccountsPanel({
         >
           <CheckCircle2
             className="text-positive mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{notice}</span>
@@ -199,7 +199,7 @@ export function ConnectedAccountsPanel({
           <div className="flex min-w-0 items-center gap-3">
             <KeyRound
               className="text-ink-muted h-4 w-4 shrink-0"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <div className="min-w-0">
@@ -284,13 +284,13 @@ export function ConnectedAccountsPanel({
                     {isBusy ? (
                       <Loader2
                         className="h-3.5 w-3.5 animate-spin"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                         aria-hidden="true"
                       />
                     ) : (
                       <Unlink
                         className="h-3.5 w-3.5"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                         aria-hidden="true"
                       />
                     )}
@@ -307,13 +307,13 @@ export function ConnectedAccountsPanel({
                     {isBusy ? (
                       <Loader2
                         className="h-3.5 w-3.5 animate-spin"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                         aria-hidden="true"
                       />
                     ) : (
                       <Link2
                         className="h-3.5 w-3.5"
-                        strokeWidth={1.5}
+                        strokeWidth={2}
                         aria-hidden="true"
                       />
                     )}
@@ -386,7 +386,7 @@ export function ConnectedAccountsModal({
             <div className="flex items-center gap-2">
               <ShieldCheck
                 className="text-accent h-4 w-4 shrink-0"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <h2
@@ -407,7 +407,7 @@ export function ConnectedAccountsModal({
             aria-label="Close connected accounts dialog"
             className="text-ink-secondary hover:bg-raised hover:text-ink focus-visible:ring-accent inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] focus-visible:ring-2 focus-visible:outline-none"
           >
-            <X className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+            <X className="h-4 w-4" strokeWidth={2} aria-hidden="true" />
           </button>
         </div>
 

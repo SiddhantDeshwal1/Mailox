@@ -188,7 +188,7 @@ export function OtpVerificationForm({
         >
           <AlertCircle
             className="text-negative mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{serverError}</span>
@@ -202,7 +202,7 @@ export function OtpVerificationForm({
         >
           <CheckCircle2
             className="text-positive mt-0.5 h-4 w-4 shrink-0"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>{resendNotice}</span>
@@ -225,7 +225,7 @@ export function OtpVerificationForm({
           <div className="relative">
             <KeyRound
               className="text-ink-muted pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
-              strokeWidth={1.5}
+              strokeWidth={2}
               aria-hidden="true"
             />
             <input
@@ -272,7 +272,7 @@ export function OtpVerificationForm({
             <>
               <Loader2
                 className="h-4 w-4 animate-spin"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Verifying code...</span>
@@ -282,7 +282,7 @@ export function OtpVerificationForm({
               <span>Verify &amp; open inbox</span>
               <ArrowRight
                 className="h-4 w-4"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
             </>
@@ -299,7 +299,7 @@ export function OtpVerificationForm({
         >
           <ArrowLeft
             className="h-3.5 w-3.5"
-            strokeWidth={1.5}
+            strokeWidth={2}
             aria-hidden="true"
           />
           <span>
@@ -317,7 +317,7 @@ export function OtpVerificationForm({
             <>
               <Loader2
                 className="h-3.5 w-3.5 animate-spin"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Sending...</span>
@@ -328,7 +328,7 @@ export function OtpVerificationForm({
             <>
               <RotateCw
                 className="h-3.5 w-3.5"
-                strokeWidth={1.5}
+                strokeWidth={2}
                 aria-hidden="true"
               />
               <span>Resend code</span>
