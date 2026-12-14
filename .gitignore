@@ -11,6 +11,8 @@ testing/Model_Testing/sample_email.txt
 *.egg-info/
 __pycache__/
 *.pyc
+.venv/
+services/*/.venv/
 node_modules/
 services/mailox-web/.next/
 services/mailox-web/out/

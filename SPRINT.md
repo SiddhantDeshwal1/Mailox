@@ -1,5 +1,20 @@
 # Active Sprint
 
+## UI Overhaul, Multi-Route Workspace, In-Memory Caching & Gmail Sync Reliability (`V1_011`)
+
+- **Author/Assignee:** @siddhantdeshwal1
+- **Task:** V1_011 — UI Overhaul, Multi-Route Workspace, In-Memory Caching & Gmail Sync Reliability
+- **Started:** 2026-12-14 22:00:00
+- **Finished:** 2026-12-14 22:47:00
+- [x] Register `V1_011` in `docs/PROGRESS.md` and `SPRINT.md`
+- [x] Backend reliability & caching: `TtlLruCache` (`app/cache.py`), `MONGODB_DB` fallback, OAuth token refresh on mail API calls, incoming attachment/`cid:` endpoint, `starred`/Gmail remote search, label counts, and SSE `account_id` filtering
+- [x] Frontend shared UI primitives (`@base-ui/react`, `react-resizable-panels`, `sidebar`, `sign-in-3`, `paper-plane-drawer-footer`) with curvy `strokeWidth={2}` icons and liquid 60fps CSS transitions
+- [x] Redesigned home page (`/`) with alternating feature sections + generated visuals + `PaperPlaneDrawerFooter`, and split-screen `/login` (`sign-in-3`) wired to live capabilities & OTP
+- [x] Multi-route workspace (`/inbox`, `/chat`, `/phone`, `/status`) with `EmailApplication01` 3-pane layout, live backend + preview wiring, and client in-memory TTL caching
+- [x] Full backend & frontend unit, lint, typecheck, build, and Playwright E2E test pass
+
+Validation: 66 backend tests passed (7 skipped without `NEON_TEST_DATABASE_URL`), Ruff lint passed, `validate-secret-names.py` passed, Prettier/ESLint/`tsc --noEmit` passed, 66 frontend unit tests (11 files) passed, Next.js production build succeeded across 18 routes, and 35 Playwright E2E tests passed (1 desktop-only test skipped on `mobile-chrome`).
+
 ## Neon PostgreSQL 18 Readiness, Auto-Suspend & Cloud Migration (`V1_010`)
 
 - **Author/Assignee:** @siddhantdeshwal1

@@ -1,10 +1,16 @@
 # Mailox Master Progress & Roadmap
 
-All Mailox roadmap tasks and Gmail product phases are registered here using structured task IDs (`V1_001`–`V1_010`) prior to sprint loading in [SPRINT.md](../SPRINT.md), per [RULES.md](../RULES.md).
+All Mailox roadmap tasks and Gmail product phases are registered here using structured task IDs (`V1_001`–`V1_011`) prior to sprint loading in [SPRINT.md](../SPRINT.md), per [RULES.md](../RULES.md).
 
 ## V1 Gmail Product Phases
 
 V1_007–V1_009 implementation and verification are documented in [Mail correctness](architecture/mail-correctness.md). Production enablement remains tracked separately in V1_006.
+
+- [x] `V1_011` — **UI Overhaul, Multi-Route Workspace, In-Memory Caching & Gmail Sync Reliability**
+  - Redesign public landing page with non-technical alternating feature sections, generated visuals, and interactive `PaperPlaneDrawerFooter`.
+  - Redesign `/login` with `sign-in-3` split-screen layout wired to Mailox auth capabilities and OTP/OAuth flows.
+  - Adopt 3-pane resizable `EmailApplication01` layout in `/inbox`, add `/chat`, `/phone`, and `/status` workspace routes with collapsible `WorkspaceSidebar`, curvy `strokeWidth={2}` icons, and liquid 60fps CSS transitions.
+  - Add Redis-free in-memory TTL/LRU caching in `mailox-backend` and `mailox-web`, and fix Gmail token refresh, `MONGODB_DB` alignment, incoming attachment/`cid:` resolution, archive/search/label-count mismatches, and SSE `account_id` filtering.
 
 - [x] `V1_007` — **Immutable send commands and delivery reconciliation**
   - Snapshot validated content and attachments, enforce idempotency, preserve attachment references, and reconcile uncertain sends without automatic redispatch.
