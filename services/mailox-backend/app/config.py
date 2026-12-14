@@ -387,7 +387,11 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         gmail_sync_enabled=_parse_bool(source.get("GMAIL_SYNC_ENABLED"), default=False),
         gmail_oauth_encryption_key=source.get("GMAIL_OAUTH_ENCRYPTION_KEY", "").strip(),
         mongodb_url=source.get("MONGODB_URL", "").strip(),
-        mongodb_db_name=source.get("MONGODB_DB_NAME", "mailox_mail").strip() or "mailox_mail",
+        mongodb_db_name=(
+            (source.get("MONGODB_DB_NAME") or "").strip()
+            or (source.get("MONGODB_DB") or "").strip()
+            or "mailox_mail"
+        ),
         google_mail_redirect_uri=source.get("GOOGLE_MAIL_REDIRECT_URI", "").strip(),
         google_pubsub_topic=source.get("GOOGLE_PUBSUB_TOPIC", "").strip(),
         google_pubsub_push_audience=source.get("GOOGLE_PUBSUB_PUSH_AUDIENCE", "").strip(),

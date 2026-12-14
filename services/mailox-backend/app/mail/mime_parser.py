@@ -42,7 +42,9 @@ class AttachmentDescriptor:
     is_inline: bool = False
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data = asdict(self)
+        data["content_type"] = self.mime_type
+        return data
 
 
 @dataclass(slots=True)

@@ -808,6 +808,26 @@ class MailRepository:
             {"$set": updates},
         )
 
+    def update_mailbox_tokens(
+        self,
+        user_id: str,
+        mailbox_account_id: str,
+        *,
+        access_token: str,
+        expires_at: datetime,
+        refresh_token: str | None = None,
+        granted_scopes: list[str] | tuple[str, ...] | None = None,
+    ) -> None:
+        """Encrypt and persist refreshed OAuth tokens for an owned mailbox."""
+        self.store_refreshed_access_token(
+            user_id,
+            mailbox_account_id,
+            access_token,
+            expires_at,
+            refresh_token=refresh_token,
+            granted_scopes=granted_scopes,
+        )
+
     def disconnect_and_purge_mailbox(self, user_id: str, mailbox_account_id: str) -> bool:
         """Delete a mailbox and purge all cached threads, messages, drafts, jobs, and blobs."""
         account = self._db["mailbox_accounts"].find_one(
@@ -1869,6 +1889,8 @@ class MailRepository:
         category: str | None = None,
         label_id: str | None = None,
         unread_only: bool = False,
+        starred_only: bool = False,
+        starred: bool | None = None,
         has_attachments: bool = False,
         sort: str = "newest",
         cursor: str | None = None,
@@ -1892,6 +1914,8 @@ class MailRepository:
             query["label_ids"] = label_id.strip()
         if unread_only:
             query["is_unread"] = True
+        if starred_only or starred:
+            query["is_starred"] = True
         if has_attachments:
             query["has_attachments"] = True
 
@@ -1936,6 +1960,8 @@ class MailRepository:
         *,
         mailbox_account_id: str | None = None,
         folder: str | None = None,
+        has_attachment: bool | None = None,
+        from_email: str | None = None,
         sort: str = "newest",
         cursor: str | None = None,
         limit: int = 25,
@@ -1950,6 +1976,18 @@ class MailRepository:
                 clauses.append({"folders": norm_folder})
             else:
                 clauses.append({"folders": {"$all": [norm_folder], "$nin": ["trash", "spam"]}})
+        if has_attachment:
+            clauses.append({"has_attachments": True})
+        if from_email and from_email.strip():
+            from_pattern = re.escape(from_email.strip())
+            clauses.append(
+                {
+                    "$or": [
+                        {"participant_emails": {"$regex": from_pattern, "$options": "i"}},
+                        {"participants.name": {"$regex": from_pattern, "$options": "i"}},
+                    ]
+                }
+            )
 
         tokens = [tok for tok in query_text.strip().split() if tok]
         free_terms: list[str] = []

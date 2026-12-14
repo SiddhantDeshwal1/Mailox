@@ -9,7 +9,7 @@ import json
 import logging
 import re
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
 from email.utils import formataddr, parseaddr
 from typing import Any, Literal
@@ -34,9 +34,16 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.auth import repository as auth_repository
 from app.auth.router import _error_response, get_app_settings, get_current_token_claims
+from app.cache import (
+    MAX_CACHED_ATTACHMENT_BYTES,
+    attachment_blob_cache,
+    labels_cache,
+    preferences_cache,
+    user_workspace_cache,
+)
 from app.config import Settings
 from app.db import get_db_conn
-from app.mail import gmail_client
+from app.mail import gmail_client, mime_parser
 from app.mail import oauth as mail_oauth
 from app.mail import pubsub as mail_pubsub
 from app.mail import sse as mail_sse
@@ -285,6 +292,9 @@ def _resolve_active_user(claims: dict[str, Any], conn: Any) -> dict[str, Any]:
             "UNAUTHORIZED",
             "Missing subject claim in token",
         )
+    cached_user = user_workspace_cache.get(user_id)
+    if isinstance(cached_user, dict) and cached_user.get("is_active", True):
+        return dict(cached_user)
     user = auth_repository.get_user_with_workspace_by_id(conn, user_id)
     if user is None or not user.get("is_active", True):
         raise _error_response(
@@ -292,7 +302,200 @@ def _resolve_active_user(claims: dict[str, Any], conn: Any) -> dict[str, Any]:
             "UNAUTHORIZED",
             "User account is inactive or not found",
         )
+    user_workspace_cache.set(user_id, dict(user))
     return user
+
+
+def _get_cached_preferences(repo: MailRepository, user_id: str) -> dict[str, Any]:
+    cached = preferences_cache.get(user_id)
+    if isinstance(cached, dict):
+        return dict(cached)
+    prefs = repo.get_or_create_preferences(user_id)
+    if isinstance(prefs, dict):
+        preferences_cache.set(user_id, dict(prefs))
+    return prefs
+
+
+def _parse_expires_at(raw_value: Any) -> datetime | None:
+    if raw_value is None:
+        return None
+    if isinstance(raw_value, datetime):
+        if raw_value.tzinfo is None:
+            return raw_value.replace(tzinfo=UTC)
+        return raw_value.astimezone(UTC)
+    if isinstance(raw_value, str) and raw_value.strip():
+        try:
+            parsed = datetime.fromisoformat(raw_value.strip())
+            return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+        except ValueError:
+            return None
+    return None
+
+
+def _extract_refreshed_token_bundle(
+    refreshed: Any,
+) -> tuple[str, datetime, str | None, list[str] | None]:
+    now = _utcnow()
+    if isinstance(refreshed, dict):
+        access_token = str(refreshed.get("access_token") or "")
+        expires_at = _parse_expires_at(refreshed.get("expires_at"))
+        if expires_at is None and refreshed.get("expires_in") is not None:
+            expires_at = now + timedelta(seconds=int(refreshed["expires_in"]))
+        refresh_token = refreshed.get("refresh_token")
+        granted_scopes = refreshed.get("granted_scopes")
+    else:
+        access_token = str(getattr(refreshed, "access_token", "") or "")
+        expires_at = _parse_expires_at(getattr(refreshed, "expires_at", None))
+        if expires_at is None and getattr(refreshed, "expires_in", None) is not None:
+            expires_at = now + timedelta(seconds=int(refreshed.expires_in))
+        refresh_token = getattr(refreshed, "refresh_token", None)
+        granted_scopes = getattr(refreshed, "granted_scopes", None)
+
+    if not access_token:
+        raise mail_oauth.GmailReauthRequiredError(
+            "gmail_reauth_required",
+            "OAuth refresh response missing access_token",
+        )
+    resolved_refresh = (
+        str(refresh_token) if isinstance(refresh_token, str) and refresh_token else None
+    )
+    resolved_scopes = (
+        [str(s) for s in granted_scopes] if isinstance(granted_scopes, (list, tuple)) else None
+    )
+    return (
+        access_token,
+        expires_at or (now + timedelta(minutes=55)),
+        resolved_refresh,
+        resolved_scopes,
+    )
+
+
+def _get_valid_access_token(
+    repo: MailRepository,
+    settings: Settings,
+    user_id: str,
+    account_id: str,
+    *,
+    force_refresh: bool = False,
+) -> str:
+    """Return a valid Gmail access token, refreshing and persisting it if expired or missing."""
+    tokens = repo.get_decrypted_mailbox_tokens(user_id, account_id)
+    if tokens is None:
+        raise mail_oauth.GmailReauthRequiredError(
+            "gmail_reauth_required",
+            "Mailbox credentials not found",
+        )
+
+    now = _utcnow()
+    access_token = str(tokens.get("access_token") or "")
+    refresh_token = str(tokens.get("refresh_token") or "")
+    expires_at = _parse_expires_at(
+        tokens.get("expires_at") or tokens.get("access_token_expires_at")
+    )
+
+    needs_refresh = (
+        force_refresh
+        or not access_token
+        or expires_at is None
+        or expires_at <= now + timedelta(seconds=60)
+    )
+    if not needs_refresh:
+        return access_token
+
+    if not refresh_token:
+        raise mail_oauth.GmailReauthRequiredError(
+            "gmail_reauth_required",
+            "Missing refresh token; mailbox reconnection is required",
+        )
+
+    refreshed = mail_oauth.refresh_gmail_access_token(settings, refresh_token=refresh_token)
+    new_token, new_expires_at, rotated_refresh, granted_scopes = _extract_refreshed_token_bundle(
+        refreshed
+    )
+    if hasattr(repo, "update_mailbox_tokens"):
+        repo.update_mailbox_tokens(
+            user_id,
+            account_id,
+            access_token=new_token,
+            expires_at=new_expires_at,
+            refresh_token=rotated_refresh,
+            granted_scopes=granted_scopes,
+        )
+    else:
+        repo.store_refreshed_access_token(
+            user_id,
+            account_id,
+            new_token,
+            new_expires_at,
+            refresh_token=rotated_refresh,
+            granted_scopes=granted_scopes,
+        )
+    return new_token
+
+
+def _call_gmail_with_refresh[T](
+    repo: MailRepository,
+    settings: Settings,
+    user_id: str,
+    account_id: str,
+    fn: Callable[[str], T],
+) -> T:
+    """Execute a Gmail API call with automatic token refresh and one 401 retry."""
+    try:
+        access_token = _get_valid_access_token(repo, settings, user_id, account_id)
+        return fn(access_token)
+    except gmail_client.GmailUnauthorizedError:
+        try:
+            refreshed_token = _get_valid_access_token(
+                repo, settings, user_id, account_id, force_refresh=True
+            )
+            return fn(refreshed_token)
+        except (mail_oauth.GmailOAuthError, gmail_client.GmailUnauthorizedError) as exc:
+            with contextlib.suppress(Exception):
+                repo.mark_mailbox_needs_reauth(user_id, account_id, reason=str(exc))
+            raise
+    except mail_oauth.GmailOAuthError as exc:
+        with contextlib.suppress(Exception):
+            repo.mark_mailbox_needs_reauth(user_id, account_id, reason=str(exc))
+        raise
+
+
+def _gmail_get_message(
+    access_token: str,
+    message_id: str,
+    *,
+    format: str = "raw",
+) -> dict[str, Any]:
+    fn = getattr(gmail_client, "get_message", None)
+    if callable(fn):
+        return fn(access_token, message_id, format=format)
+    client = gmail_client.GmailApiClient()
+    try:
+        return client.get_message(access_token, message_id, format=format)
+    finally:
+        client.close()
+
+
+def _gmail_list_messages(
+    access_token: str,
+    *,
+    query: str,
+    max_results: int = 25,
+) -> dict[str, Any]:
+    fn = getattr(gmail_client, "list_messages", None)
+    if callable(fn):
+        try:
+            params = inspect.signature(fn).parameters
+        except (TypeError, ValueError):
+            params = {}
+        if "q" in params and "query" not in params:
+            return fn(access_token, q=query, max_results=max_results)
+        return fn(access_token, query=query, max_results=max_results)
+    client = gmail_client.GmailApiClient()
+    try:
+        return client.list_messages(access_token, q=query, max_results=max_results)
+    finally:
+        client.close()
 
 
 def _require_mail_enabled(request: Request, settings: Settings) -> Any:
@@ -811,6 +1014,7 @@ def trigger_mailbox_sync(
         payload={"history_id": str(history_id)} if history_id else None,
         priority=15,
     )
+    labels_cache.delete_prefix(f"{user_id}:")
     return {"status": "queued", "job_id": job.get("id"), "job_type": job_type}
 
 
@@ -831,15 +1035,24 @@ def delete_mailbox_account(
 
     with contextlib.suppress(Exception):
         tokens = repo.get_decrypted_mailbox_tokens(user_id, account_id)
-        access_token = str(tokens.get("access_token") or "")
-        refresh_token = tokens.get("refresh_token")
-        if access_token:
+        if tokens:
             with contextlib.suppress(Exception):
-                gmail_client.stop_watch(access_token)
-            with contextlib.suppress(Exception):
-                mail_oauth.revoke_google_token(str(refresh_token or access_token))
+                _call_gmail_with_refresh(
+                    repo,
+                    settings,
+                    user_id,
+                    account_id,
+                    lambda token: gmail_client.stop_watch(token),
+                )
+            refresh_token = tokens.get("refresh_token")
+            revoke_target = str(refresh_token or tokens.get("access_token") or "")
+            if revoke_target:
+                with contextlib.suppress(Exception):
+                    mail_oauth.revoke_google_token(revoke_target)
 
     repo.disconnect_and_purge_mailbox(user_id, account_id)
+    labels_cache.delete_prefix(f"{user_id}:")
+    attachment_blob_cache.delete_prefix(f"{user_id}:")
     _emit_user_event(
         repo,
         user_id,
@@ -957,6 +1170,7 @@ def list_threads(
     category: str | None = None,
     folder: str | None = None,
     unread: bool | None = None,
+    starred: bool | None = None,
     has_attachment: bool | None = None,
     sort: str = Query(default="newest"),
     cursor: str | None = None,
@@ -977,6 +1191,7 @@ def list_threads(
         category=None if (category and category.lower() == "all") else category,
         label_id=label,
         unread_only=bool(unread),
+        starred_only=bool(starred),
         has_attachments=bool(has_attachment),
         sort=sort,
         cursor=cursor,
@@ -1015,12 +1230,225 @@ def get_thread_detail(
     }
 
 
+def _build_remote_thread_summary(
+    *,
+    user_id: str,
+    account_id: str,
+    ext_thread_id: str,
+    meta_msg: dict[str, Any],
+) -> dict[str, Any]:
+    payload = meta_msg.get("payload") if isinstance(meta_msg.get("payload"), dict) else {}
+    raw_headers = payload.get("headers") if isinstance(payload.get("headers"), list) else []
+    headers: dict[str, str] = {}
+    for entry in raw_headers:
+        if isinstance(entry, dict) and entry.get("name"):
+            headers[str(entry["name"]).strip().lower()] = str(entry.get("value") or "")
+    label_ids = [str(lbl) for lbl in (meta_msg.get("labelIds") or []) if lbl]
+    internal_ms = meta_msg.get("internalDate")
+    last_message_at = _utcnow()
+    if internal_ms is not None:
+        with contextlib.suppress(TypeError, ValueError):
+            last_message_at = datetime.fromtimestamp(int(internal_ms) / 1000.0, tz=UTC)
+    from_raw = headers.get("from", "")
+    parsed_name, parsed_email = parseaddr(from_raw)
+    participants = (
+        [{"name": parsed_name, "email": parsed_email.lower()}] if parsed_email else []
+    )
+    return {
+        "id": ext_thread_id,
+        "external_thread_id": ext_thread_id,
+        "user_id": user_id,
+        "mailbox_account_id": account_id,
+        "subject": headers.get("subject", ""),
+        "snippet": str(meta_msg.get("snippet") or ""),
+        "participants": participants,
+        "participant_emails": [p["email"] for p in participants],
+        "label_ids": label_ids,
+        "is_unread": "UNREAD" in label_ids,
+        "is_starred": "STARRED" in label_ids,
+        "has_attachments": False,
+        "last_message_at": last_message_at,
+    }
+
+
+def _thread_matches_search_filters(
+    thread: dict[str, Any],
+    *,
+    folder: str | None,
+    has_attachment: bool | None,
+    from_email: str | None,
+) -> bool:
+    if folder:
+        norm_folder = folder.strip().lower()
+        folders = [str(f).lower() for f in (thread.get("folders") or [])]
+        if norm_folder in {"trash", "spam"}:
+            if norm_folder not in folders:
+                return False
+        elif folders and (norm_folder not in folders or "trash" in folders or "spam" in folders):
+            return False
+    if has_attachment and not thread.get("has_attachments"):
+        return False
+    if from_email and from_email.strip():
+        needle = from_email.strip().lower()
+        emails = [str(e).lower() for e in (thread.get("participant_emails") or [])]
+        names = [
+            str(p.get("name") or "").lower()
+            for p in (thread.get("participants") or [])
+            if isinstance(p, dict)
+        ]
+        if not any(needle in e for e in emails) and not any(needle in n for n in names):
+            return False
+    return True
+
+
+def _search_remote_gmail_threads(
+    repo: MailRepository,
+    mongo_db: Any,
+    settings: Settings,
+    *,
+    user_id: str,
+    query: str,
+    account_id: str | None,
+    folder: str | None,
+    has_attachment: bool | None,
+    from_email: str | None,
+    limit: int,
+) -> list[dict[str, Any]]:
+    gmail_parts = [query.strip()]
+    lower_q = query.lower()
+    if has_attachment and "has:attachment" not in lower_q:
+        gmail_parts.append("has:attachment")
+    if from_email and from_email.strip() and "from:" not in lower_q:
+        gmail_parts.append(f"from:{from_email.strip()}")
+    gmail_query = " ".join(part for part in gmail_parts if part)
+
+    if account_id:
+        acc = _require_owned_mailbox(repo, user_id, account_id)
+        accounts = (
+            [acc]
+            if acc.get("status") in {"connected", "active", None} and not acc.get("needs_reauth")
+            else []
+        )
+    else:
+        accounts = [
+            acc
+            for acc in repo.list_user_mailboxes(user_id)
+            if acc.get("status") in {"connected", "active", None} and not acc.get("needs_reauth")
+        ]
+
+    results: list[dict[str, Any]] = []
+    seen_thread_keys: set[tuple[str, str]] = set()
+    for acc in accounts:
+        acc_id = str(acc.get("id") or acc.get("_id") or "")
+        if not acc_id:
+            continue
+        try:
+            listing = _call_gmail_with_refresh(
+                repo,
+                settings,
+                user_id,
+                acc_id,
+                lambda token: _gmail_list_messages(token, query=gmail_query, max_results=limit),
+            )
+        except Exception as exc:
+            logger.warning("Remote Gmail search failed for account=%s: %s", acc_id, exc)
+            continue
+
+        refs = listing.get("messages") if isinstance(listing, dict) else None
+        if not isinstance(refs, list) or not refs:
+            continue
+
+        ordered_pairs: list[tuple[str, str]] = []
+        ext_thread_ids: list[str] = []
+        for ref in refs:
+            if not isinstance(ref, dict):
+                continue
+            ext_tid = str(ref.get("threadId") or ref.get("id") or "").strip()
+            msg_id = str(ref.get("id") or "").strip()
+            if not ext_tid:
+                continue
+            key = (acc_id, ext_tid)
+            if key in seen_thread_keys:
+                continue
+            seen_thread_keys.add(key)
+            ordered_pairs.append((ext_tid, msg_id))
+            ext_thread_ids.append(ext_tid)
+
+        if not ext_thread_ids:
+            continue
+
+        cached_docs = list(
+            mongo_db["mail_threads"].find(
+                {
+                    "user_id": user_id,
+                    "mailbox_account_id": acc_id,
+                    "$or": [
+                        {"external_thread_id": {"$in": ext_thread_ids}},
+                        {"id": {"$in": ext_thread_ids}},
+                    ],
+                }
+            )
+        )
+        by_ext_id: dict[str, dict[str, Any]] = {}
+        for doc in cached_docs:
+            ext_key = str(doc.get("external_thread_id") or doc.get("id") or "")
+            if ext_key:
+                by_ext_id[ext_key] = doc
+            doc_id = str(doc.get("id") or "")
+            if doc_id:
+                by_ext_id[doc_id] = doc
+
+        for ext_tid, msg_id in ordered_pairs:
+            matched_doc = by_ext_id.get(ext_tid)
+            if matched_doc is not None:
+                if _thread_matches_search_filters(
+                    matched_doc,
+                    folder=folder,
+                    has_attachment=has_attachment,
+                    from_email=from_email,
+                ):
+                    results.append(matched_doc)
+            elif msg_id:
+                meta_msg: dict[str, Any] | None = None
+                with contextlib.suppress(Exception):
+                    meta_msg = _call_gmail_with_refresh(
+                        repo,
+                        settings,
+                        user_id,
+                        acc_id,
+                        lambda token, mid=msg_id: _gmail_get_message(
+                            token, mid, format="metadata"
+                        ),
+                    )
+                if isinstance(meta_msg, dict) and meta_msg:
+                    summary = _build_remote_thread_summary(
+                        user_id=user_id,
+                        account_id=acc_id,
+                        ext_thread_id=ext_tid,
+                        meta_msg=meta_msg,
+                    )
+                    if _thread_matches_search_filters(
+                        summary,
+                        folder=folder,
+                        has_attachment=has_attachment,
+                        from_email=from_email,
+                    ):
+                        results.append(summary)
+            if len(results) >= limit:
+                return results[:limit]
+
+    return results[:limit]
+
+
 @router.get("/search")
 def search_threads(
     request: Request,
     q: str = Query(default="", max_length=300),
     account_id: str | None = None,
     folder: str | None = None,
+    mode: str = Query(default="cached"),
+    has_attachment: bool | None = None,
+    from_email: str | None = None,
     sort: str = Query(default="newest"),
     cursor: str | None = None,
     limit: int = Query(default=25, ge=1, le=100),
@@ -1030,14 +1458,36 @@ def search_threads(
 ) -> dict[str, Any]:
     """Search user-owned mail threads by query operators and text."""
     user = _resolve_active_user(claims, conn)
+    user_id = user["user_id"]
     mongo_db = _require_mail_enabled(request, settings)
     repo = _get_mail_repo(request, settings, mongo_db)
 
+    if mode.strip().lower() == "gmail" and q.strip():
+        remote_threads = _search_remote_gmail_threads(
+            repo,
+            mongo_db,
+            settings,
+            user_id=user_id,
+            query=q,
+            account_id=account_id,
+            folder=folder,
+            has_attachment=has_attachment,
+            from_email=from_email,
+            limit=limit,
+        )
+        if remote_threads:
+            return {
+                "threads": [_serialize_doc(t) for t in remote_threads],
+                "next_cursor": None,
+            }
+
     result = repo.search_cached_threads(
-        user["user_id"],
+        user_id,
         q,
         mailbox_account_id=account_id,
         folder=folder,
+        has_attachment=has_attachment,
+        from_email=from_email,
         sort=sort,
         cursor=cursor,
         limit=limit,
@@ -1092,13 +1542,25 @@ def batch_mutate_threads(
             account_id = str(thread.get("mailbox_account_id") or "")
             gmail_tid = str(thread.get("external_thread_id") or thread.get("id") or "")
             if account_id and gmail_tid:
-                with contextlib.suppress(Exception):
-                    tokens = repo.get_decrypted_mailbox_tokens(user_id, account_id)
-                    gmail_client.modify_thread_labels(
-                        str(tokens["access_token"]),
-                        thread_id=gmail_tid,
-                        action=payload.action,
-                        label_id=payload.label_id,
+                try:
+                    _call_gmail_with_refresh(
+                        repo,
+                        settings,
+                        user_id,
+                        account_id,
+                        lambda token, tid=gmail_tid: gmail_client.modify_thread_labels(
+                            token,
+                            thread_id=tid,
+                            action=payload.action,
+                            label_id=payload.label_id,
+                        ),
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "Best-effort Gmail mutation skipped for account=%s thread=%s: %s",
+                        account_id,
+                        gmail_tid,
+                        exc,
                     )
 
     if payload.action == "snooze":
@@ -1136,6 +1598,17 @@ def batch_mutate_threads(
     return {"ok": True, "updated_count": updated_count}
 
 
+def _serialize_label(doc: dict[str, Any]) -> dict[str, Any]:
+    out = _serialize_doc(doc) or {}
+    unread = out.get("threads_unread") or out.get("messages_unread") or 0
+    total = out.get("threads_total") or out.get("messages_total") or 0
+    if "unread_count" not in out:
+        out["unread_count"] = int(unread)
+    if "total_count" not in out:
+        out["total_count"] = int(total)
+    return out
+
+
 @router.get("/labels")
 def list_labels(
     request: Request,
@@ -1146,10 +1619,17 @@ def list_labels(
 ) -> dict[str, Any]:
     """List synced Gmail labels scoped to the authenticated user."""
     user = _resolve_active_user(claims, conn)
+    user_id = user["user_id"]
     mongo_db = _require_mail_enabled(request, settings)
     repo = _get_mail_repo(request, settings, mongo_db)
-    labels = repo.list_labels(user["user_id"], mailbox_account_id=account_id)
-    return {"labels": [_serialize_doc(lbl) for lbl in labels]}
+    cache_key = f"{user_id}:{account_id or 'all'}"
+    cached = labels_cache.get(cache_key)
+    if isinstance(cached, list):
+        return {"labels": [dict(lbl) for lbl in cached]}
+    labels = repo.list_labels(user_id, mailbox_account_id=account_id)
+    serialized = [_serialize_label(lbl) for lbl in labels]
+    labels_cache.set(cache_key, [dict(lbl) for lbl in serialized])
+    return {"labels": serialized}
 
 
 @router.post("/attachments/upload", status_code=status.HTTP_201_CREATED)
@@ -1251,6 +1731,235 @@ async def upload_attachment(
     return {"attachment": _serialize_doc(doc)}
 
 
+def _serve_incoming_attachment_part(
+    *,
+    repo: MailRepository,
+    mongo_db: Any,
+    settings: Settings,
+    user_id: str,
+    mailbox_account_id: str,
+    gmail_message_id: str,
+    part_id: str,
+    cache_control: str = "private, max-age=3600",
+) -> Response:
+    _require_owned_mailbox(repo, user_id, mailbox_account_id)
+
+    part_cache_key = f"{user_id}:part:{mailbox_account_id}:{gmail_message_id}:{part_id}"
+    cached_entry = attachment_blob_cache.get(part_cache_key)
+    if isinstance(cached_entry, tuple) and len(cached_entry) == 4:
+        cached_bytes, cached_mime, cached_name, cached_inline = cached_entry
+        disp_kind = (
+            "inline"
+            if cached_inline
+            and str(cached_mime).startswith("image/")
+            and cached_mime != "image/svg+xml"
+            else "attachment"
+        )
+        return Response(
+            content=cached_bytes,
+            media_type=cached_mime,
+            headers={
+                "Cache-Control": cache_control,
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f'{disp_kind}; filename="{cached_name}"',
+            },
+        )
+
+    msg_doc = mongo_db["mail_messages"].find_one(
+        {
+            "user_id": user_id,
+            "mailbox_account_id": mailbox_account_id,
+            "$or": [
+                {"external_message_id": gmail_message_id},
+                {"gmail_message_id": gmail_message_id},
+                {"id": gmail_message_id},
+            ],
+        }
+    )
+    resolved_gmail_msg_id = gmail_message_id
+    att_meta: dict[str, Any] | None = None
+    if isinstance(msg_doc, dict):
+        resolved_gmail_msg_id = str(
+            msg_doc.get("external_message_id")
+            or msg_doc.get("gmail_message_id")
+            or gmail_message_id
+        )
+        for item in msg_doc.get("attachments") or []:
+            if isinstance(item, dict) and str(item.get("part_id") or "") == part_id:
+                att_meta = item
+                break
+
+    if att_meta is not None:
+        scan_status = att_meta.get("scan_status")
+        if scan_status in {"infected", "quarantined"}:
+            raise _error_response(
+                status.HTTP_403_FORBIDDEN,
+                "ATTACHMENT_BLOCKED",
+                "Attachment failed security scan",
+            )
+        if scan_status == "pending":
+            raise _error_response(
+                status.HTTP_409_CONFLICT,
+                "ATTACHMENT_SCAN_PENDING",
+                "Attachment security scan is still pending",
+            )
+
+    content_bytes: bytes | None = None
+    media_type = str(
+        (att_meta or {}).get("mime_type")
+        or (att_meta or {}).get("content_type")
+        or "application/octet-stream"
+    )
+    raw_filename = (att_meta or {}).get("filename")
+    is_inline = bool((att_meta or {}).get("is_inline"))
+
+    cached_meta = repo.get_incoming_attachment_cache(
+        user_id, mailbox_account_id, resolved_gmail_msg_id, part_id
+    )
+    if cached_meta is None and resolved_gmail_msg_id != gmail_message_id:
+        cached_meta = repo.get_incoming_attachment_cache(
+            user_id, mailbox_account_id, gmail_message_id, part_id
+        )
+    if cached_meta is not None:
+        blob_id = cached_meta.get("gridfs_file_id") or cached_meta.get("gridfs_id")
+        if blob_id is not None and repo._gridfs_bucket is not None:
+            with contextlib.suppress(Exception):
+                stream = repo.open_attachment_blob(blob_id)
+                content_bytes = stream.read()
+                media_type = str(cached_meta.get("mime_type") or media_type)
+                raw_filename = cached_meta.get("filename") or raw_filename
+
+    if content_bytes is None:
+        try:
+            raw_msg = _call_gmail_with_refresh(
+                repo,
+                settings,
+                user_id,
+                mailbox_account_id,
+                lambda token: _gmail_get_message(token, resolved_gmail_msg_id, format="raw"),
+            )
+        except (mail_oauth.GmailOAuthError, gmail_client.GmailUnauthorizedError) as exc:
+            raise _error_response(
+                status.HTTP_409_CONFLICT,
+                "MAILBOX_NEEDS_REAUTH",
+                "Mailbox needs re-authentication before fetching attachments",
+            ) from exc
+        except gmail_client.GmailNotFoundError as exc:
+            raise _error_response(
+                status.HTTP_404_NOT_FOUND,
+                "ATTACHMENT_NOT_FOUND",
+                "Message or attachment not found in Gmail",
+            ) from exc
+        except gmail_client.GmailApiError as exc:
+            raise _error_response(
+                status.HTTP_502_BAD_GATEWAY,
+                "GMAIL_UPSTREAM_ERROR",
+                "Failed to fetch message from Gmail",
+            ) from exc
+
+        raw_b64 = str((raw_msg or {}).get("raw") or "")
+        if not raw_b64.strip():
+            raise _error_response(
+                status.HTTP_404_NOT_FOUND,
+                "ATTACHMENT_BLOB_NOT_FOUND",
+                "Gmail raw message payload is empty",
+            )
+        raw_bytes = gmail_client.decode_gmail_raw_message(raw_b64)
+        extracted = mime_parser.extract_attachment_payload(raw_bytes, part_id)
+        if extracted is None:
+            raise _error_response(
+                status.HTTP_404_NOT_FOUND,
+                "ATTACHMENT_NOT_FOUND",
+                "Attachment part not found in message",
+            )
+        content_bytes, parsed_mime, parsed_filename = extracted
+        media_type = parsed_mime or media_type
+        raw_filename = parsed_filename or raw_filename
+        if att_meta is None:
+            with contextlib.suppress(Exception):
+                parsed_msg = mime_parser.parse_raw_rfc822(raw_bytes)
+                for desc in parsed_msg.attachments:
+                    if str(desc.get("part_id") or "") == part_id:
+                        is_inline = bool(desc.get("is_inline"))
+                        break
+
+        if repo._gridfs_bucket is not None and isinstance(content_bytes, bytes):
+            safe_store_name = _sanitize_filename(raw_filename)
+            with contextlib.suppress(Exception):
+                stored_id = repo.store_attachment_blob(
+                    filename=safe_store_name,
+                    content=content_bytes,
+                    content_type=media_type,
+                    metadata={
+                        "user_id": user_id,
+                        "mailbox_account_id": mailbox_account_id,
+                        "gmail_message_id": resolved_gmail_msg_id,
+                        "part_id": part_id,
+                    },
+                )
+                repo.register_incoming_attachment_cache(
+                    user_id=user_id,
+                    mailbox_account_id=mailbox_account_id,
+                    message_id=resolved_gmail_msg_id,
+                    attachment_id=part_id,
+                    gridfs_file_id=stored_id,
+                    filename=safe_store_name,
+                    mime_type=media_type,
+                    size_bytes=len(content_bytes),
+                    sha256=hashlib.sha256(content_bytes).hexdigest(),
+                    ttl_hours=24 * 7,
+                )
+
+    safe_filename = _sanitize_filename(raw_filename)
+    if len(content_bytes) <= MAX_CACHED_ATTACHMENT_BYTES:
+        attachment_blob_cache.set(
+            part_cache_key,
+            (content_bytes, media_type, safe_filename, is_inline),
+        )
+
+    disp_kind = (
+        "inline"
+        if is_inline and media_type.startswith("image/") and media_type != "image/svg+xml"
+        else "attachment"
+    )
+    return Response(
+        content=content_bytes,
+        media_type=media_type,
+        headers={
+            "Cache-Control": cache_control,
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f'{disp_kind}; filename="{safe_filename}"',
+        },
+    )
+
+
+@router.get("/attachments/{mailbox_account_id}/{gmail_message_id}/{part_id}")
+def download_incoming_attachment_part(
+    mailbox_account_id: str,
+    gmail_message_id: str,
+    part_id: str,
+    request: Request,
+    claims: dict[str, Any] = Depends(get_current_token_claims),
+    conn: Any = Depends(get_db_conn),
+    settings: Settings = Depends(get_app_settings),
+) -> Response:
+    """Download or inline-serve an incoming message attachment/CID part by message & part ID."""
+    user = _resolve_active_user(claims, conn)
+    user_id = user["user_id"]
+    mongo_db = _require_mail_enabled(request, settings)
+    repo = _get_mail_repo(request, settings, mongo_db)
+    return _serve_incoming_attachment_part(
+        repo=repo,
+        mongo_db=mongo_db,
+        settings=settings,
+        user_id=user_id,
+        mailbox_account_id=mailbox_account_id,
+        gmail_message_id=gmail_message_id,
+        part_id=part_id,
+        cache_control="private, max-age=3600",
+    )
+
+
 @router.get("/attachments/{attachment_id}")
 def download_attachment(
     attachment_id: str,
@@ -1267,6 +1976,33 @@ def download_attachment(
 
     col_name, att = _find_attachment_record(mongo_db, user_id=user_id, attachment_id=attachment_id)
     if att is None:
+        if ":" in attachment_id:
+            msg_id_part, part_id = attachment_id.split(":", 1)
+            msg_doc = mongo_db["mail_messages"].find_one(
+                {
+                    "user_id": user_id,
+                    "$or": [
+                        {"external_message_id": msg_id_part},
+                        {"gmail_message_id": msg_id_part},
+                        {"id": msg_id_part},
+                    ],
+                }
+            )
+            if isinstance(msg_doc, dict) and msg_doc.get("mailbox_account_id"):
+                return _serve_incoming_attachment_part(
+                    repo=repo,
+                    mongo_db=mongo_db,
+                    settings=settings,
+                    user_id=user_id,
+                    mailbox_account_id=str(msg_doc["mailbox_account_id"]),
+                    gmail_message_id=str(
+                        msg_doc.get("external_message_id")
+                        or msg_doc.get("gmail_message_id")
+                        or msg_id_part
+                    ),
+                    part_id=part_id,
+                    cache_control="private, no-store",
+                )
         raise _error_response(
             status.HTTP_404_NOT_FOUND,
             "ATTACHMENT_NOT_FOUND",
@@ -1287,6 +2023,21 @@ def download_attachment(
             "Attachment security scan is still pending",
         )
 
+    safe_filename = _sanitize_filename(att.get("filename"))
+    media_type = str(att.get("mime_type") or att.get("content_type") or "application/octet-stream")
+    att_cache_key = f"{user_id}:att:{attachment_id}"
+    cached_bytes = attachment_blob_cache.get(att_cache_key)
+    if isinstance(cached_bytes, bytes):
+        return Response(
+            content=cached_bytes,
+            media_type=media_type,
+            headers={
+                "Cache-Control": "private, no-store",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f'attachment; filename="{safe_filename}"',
+            },
+        )
+
     blob_id = att.get("gridfs_file_id") or att.get("gridfs_id")
     content_bytes: bytes | None = None
     if blob_id is not None and repo._gridfs_bucket is not None:
@@ -1298,21 +2049,41 @@ def download_attachment(
         and (att.get("mailbox_account_id") or att.get("account_id"))
     ):
         account_id = str(att.get("mailbox_account_id") or att.get("account_id"))
-        tokens = repo.get_decrypted_mailbox_tokens(user_id, account_id)
-        content_bytes = gmail_client.get_message_attachment(
-            str(tokens["access_token"]),
-            message_id=str(att["gmail_message_id"]),
-            attachment_id=str(att["gmail_attachment_id"]),
-        )
-        if repo._gridfs_bucket is not None and isinstance(content_bytes, bytes):
-            safe_name = _sanitize_filename(att.get("filename"))
-            mime_type = str(
-                att.get("mime_type") or att.get("content_type") or "application/octet-stream"
+        try:
+            content_bytes = _call_gmail_with_refresh(
+                repo,
+                settings,
+                user_id,
+                account_id,
+                lambda token: gmail_client.get_message_attachment(
+                    token,
+                    message_id=str(att["gmail_message_id"]),
+                    attachment_id=str(att["gmail_attachment_id"]),
+                ),
             )
+        except (mail_oauth.GmailOAuthError, gmail_client.GmailUnauthorizedError) as exc:
+            raise _error_response(
+                status.HTTP_409_CONFLICT,
+                "MAILBOX_NEEDS_REAUTH",
+                "Mailbox needs re-authentication before downloading attachments",
+            ) from exc
+        except gmail_client.GmailNotFoundError as exc:
+            raise _error_response(
+                status.HTTP_404_NOT_FOUND,
+                "ATTACHMENT_BLOB_NOT_FOUND",
+                "Attachment not found in Gmail",
+            ) from exc
+        except gmail_client.GmailApiError as exc:
+            raise _error_response(
+                status.HTTP_502_BAD_GATEWAY,
+                "GMAIL_UPSTREAM_ERROR",
+                "Failed to fetch attachment from Gmail",
+            ) from exc
+        if repo._gridfs_bucket is not None and isinstance(content_bytes, bytes):
             stored_id = repo.store_attachment_blob(
-                filename=safe_name,
+                filename=safe_filename,
                 content=content_bytes,
-                content_type=mime_type,
+                content_type=media_type,
                 metadata={"user_id": user_id, "attachment_id": attachment_id},
             )
             expires_at = _utcnow() + timedelta(days=7)
@@ -1334,8 +2105,8 @@ def download_attachment(
                     message_id=str(att["gmail_message_id"]),
                     attachment_id=str(att["gmail_attachment_id"]),
                     gridfs_file_id=stored_id,
-                    filename=safe_name,
-                    mime_type=mime_type,
+                    filename=safe_filename,
+                    mime_type=media_type,
                     size_bytes=len(content_bytes),
                     sha256=hashlib.sha256(content_bytes).hexdigest(),
                     ttl_hours=24 * 7,
@@ -1348,8 +2119,9 @@ def download_attachment(
             "Attachment content unavailable",
         )
 
-    safe_filename = _sanitize_filename(att.get("filename"))
-    media_type = str(att.get("mime_type") or att.get("content_type") or "application/octet-stream")
+    if len(content_bytes) <= MAX_CACHED_ATTACHMENT_BYTES:
+        attachment_blob_cache.set(att_cache_key, content_bytes)
+
     return Response(
         content=content_bytes,
         media_type=media_type,
@@ -1605,7 +2377,7 @@ def enqueue_send_email(
             )
         attachments.append(att)
 
-    prefs = repo.get_or_create_preferences(user_id)
+    prefs = _get_cached_preferences(repo, user_id)
     now = _utcnow()
 
     scheduled_utc: datetime | None = None
@@ -1723,7 +2495,7 @@ def get_preferences(
     user = _resolve_active_user(claims, conn)
     mongo_db = _require_mail_enabled(request, settings)
     repo = _get_mail_repo(request, settings, mongo_db)
-    prefs = repo.get_or_create_preferences(user["user_id"])
+    prefs = _get_cached_preferences(repo, user["user_id"])
     return {"preferences": _serialize_doc(prefs)}
 
 
@@ -1748,6 +2520,7 @@ def update_preferences(
         updates["ai_consent_updated_at"] = _utcnow()
 
     updated = repo.update_preferences(user_id, updates)
+    preferences_cache.delete(user_id)
     return {"preferences": _serialize_doc(updated)}
 
 
@@ -1782,6 +2555,7 @@ def _short_lived_db_conn(request: Request) -> Iterator[Any]:
 @router.get("/events")
 def stream_mail_events(
     request: Request,
+    account_id: str | None = None,
     last_event_id: str | None = Header(default=None, alias="Last-Event-ID"),
     max_polls: int | None = Query(default=None, ge=1, le=100),
     claims: dict[str, Any] = Depends(get_current_token_claims),
@@ -1797,6 +2571,7 @@ def stream_mail_events(
     stream = mail_sse.astream_mail_events(
         repo,
         user_id,
+        account_id=account_id,
         last_event_id=last_event_id,
         is_disconnected=request.is_disconnected,
         max_polls=max_polls,

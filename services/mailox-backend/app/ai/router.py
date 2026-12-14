@@ -20,6 +20,7 @@ from app.ai.prompts import (
 )
 from app.auth import repository as auth_repository
 from app.auth.router import _error_response, get_app_settings, get_current_token_claims
+from app.cache import preferences_cache, user_workspace_cache
 from app.config import Settings
 from app.db import get_db_conn
 
@@ -101,6 +102,9 @@ def _resolve_active_user(
             "UNAUTHORIZED",
             "Token missing subject claim",
         )
+    cached_user = user_workspace_cache.get(user_id)
+    if isinstance(cached_user, dict) and cached_user.get("is_active", True):
+        return dict(cached_user)
     user = auth_repository.get_user_with_workspace_by_id(conn, user_id)
     if user is None or not user.get("is_active", True):
         raise _error_response(
@@ -108,6 +112,7 @@ def _resolve_active_user(
             "UNAUTHORIZED",
             "User account is unavailable or inactive",
         )
+    user_workspace_cache.set(user_id, dict(user))
     return user
 
 
@@ -161,7 +166,11 @@ def _require_ai_access(
             "Mail store is unavailable for AI consent verification",
         )
 
-    prefs = repo.get_or_create_preferences(user_id)
+    prefs = preferences_cache.get(user_id)
+    if prefs is None:
+        prefs = repo.get_or_create_preferences(user_id)
+        if isinstance(prefs, dict):
+            preferences_cache.set(user_id, dict(prefs))
     if prefs.get("ai_consent_granted") is not True:
         raise _error_response(
             status.HTTP_403_FORBIDDEN,

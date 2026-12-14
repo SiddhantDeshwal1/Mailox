@@ -242,13 +242,22 @@ def _sync_gmail_message(
     internal_date = _epoch_ms_to_utc(msg_payload.get("internalDate")) or parsed.date or _utcnow()
 
     cid_url_map: dict[str, str] = {}
-    for att in parsed.attachments:
-        cid = att.get("cid")
-        part_id = att.get("part_id")
-        if isinstance(cid, str) and cid and isinstance(part_id, str) and part_id:
-            cid_url_map[cid] = (
+    enriched_attachments: list[dict[str, Any]] = []
+    for raw_att in parsed.attachments:
+        att = dict(raw_att)
+        part_id = str(att.get("part_id") or "").strip()
+        if part_id:
+            download_url = (
                 f"/api/v1/mail/attachments/{mailbox_account_id}/{resolved_msg_id}/{part_id}"
             )
+            att["id"] = f"{resolved_msg_id}:{part_id}"
+            att["gmail_message_id"] = resolved_msg_id
+            att["mailbox_account_id"] = mailbox_account_id
+            att["download_url"] = download_url
+            cid = att.get("cid")
+            if isinstance(cid, str) and cid:
+                cid_url_map[cid] = download_url
+        enriched_attachments.append(att)
 
     sanitized_html, has_remote_images = sanitize_email_html(
         parsed.html_body,
@@ -285,7 +294,7 @@ def _sync_gmail_message(
         "text_body": parsed.text_body,
         "html_body_sanitized": sanitized_html,
         "has_remote_images": has_remote_images,
-        "attachments": parsed.attachments,
+        "attachments": enriched_attachments,
         "is_unread": "UNREAD" in label_ids,
         "is_starred": "STARRED" in label_ids,
         "is_draft": "DRAFT" in label_ids,

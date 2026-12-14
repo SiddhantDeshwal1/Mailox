@@ -71,10 +71,35 @@ def _event_to_frame(event: dict[str, Any], current_seq: int) -> tuple[str, int]:
     return format_sse_frame(event_id=seq, event_type=event_type, data=data), max(current_seq, seq)
 
 
+def _normalize_account_filter(account_id: str | None) -> str | None:
+    if account_id is None:
+        return None
+    cleaned = account_id.strip()
+    if not cleaned or cleaned.lower() == "all":
+        return None
+    return cleaned
+
+
+def _advance_seq(event: dict[str, Any], current_seq: int) -> int:
+    raw_seq = event.get("seq", event.get("id"))
+    try:
+        return max(current_seq, int(raw_seq)) if raw_seq is not None else current_seq + 1
+    except (TypeError, ValueError):
+        return current_seq
+
+
+def _should_deliver_event(event: dict[str, Any], target_account_id: str | None) -> bool:
+    if target_account_id is None:
+        return True
+    ev_account = event.get("mailbox_account_id")
+    return ev_account is None or str(ev_account) == target_account_id
+
+
 def stream_mail_events(
     repo: Any,
     user_id: str,
     *,
+    account_id: str | None = None,
     last_event_id: int | str | None = None,
     poll_interval_seconds: float = DEFAULT_SSE_POLL_SECONDS,
     keepalive_seconds: float = DEFAULT_SSE_KEEPALIVE_SECONDS,
@@ -84,6 +109,7 @@ def stream_mail_events(
 ) -> Iterator[str]:
     """Yield SSE frames by polling `repo.poll_events_since(user_id, last_seq)`."""
     last_seq = _parse_last_seq(last_event_id)
+    target_account_id = _normalize_account_filter(account_id)
     poll_interval = max(0.1, float(poll_interval_seconds))
     keepalive_interval = max(1.0, float(keepalive_seconds))
     last_emit_at = time.monotonic()
@@ -97,14 +123,18 @@ def stream_mail_events(
                 break
 
             events = repo.poll_events_since(user_id, last_seq) or []
-            if events:
-                for event in events:
-                    if not isinstance(event, dict):
-                        continue
-                    frame, last_seq = _event_to_frame(event, last_seq)
-                    yield frame
-                    last_emit_at = time.monotonic()
-            else:
+            emitted_any = False
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                if not _should_deliver_event(event, target_account_id):
+                    last_seq = _advance_seq(event, last_seq)
+                    continue
+                frame, last_seq = _event_to_frame(event, last_seq)
+                yield frame
+                last_emit_at = time.monotonic()
+                emitted_any = True
+            if not emitted_any:
                 now = time.monotonic()
                 if now - last_emit_at >= keepalive_interval:
                     yield SSE_KEEPALIVE_FRAME
@@ -131,6 +161,7 @@ async def astream_mail_events(
     repo: Any,
     user_id: str,
     *,
+    account_id: str | None = None,
     last_event_id: int | str | None = None,
     poll_interval_seconds: float = DEFAULT_SSE_POLL_SECONDS,
     keepalive_seconds: float = DEFAULT_SSE_KEEPALIVE_SECONDS,
@@ -139,6 +170,7 @@ async def astream_mail_events(
 ) -> AsyncIterator[str]:
     """Async generator yielding SSE frames with 20s keepalives and disconnect-safe exit."""
     last_seq = _parse_last_seq(last_event_id)
+    target_account_id = _normalize_account_filter(account_id)
     poll_interval = max(0.1, float(poll_interval_seconds))
     keepalive_interval = max(1.0, float(keepalive_seconds))
     last_emit_at = time.monotonic()
@@ -155,14 +187,18 @@ async def astream_mail_events(
 
             events = await asyncio.to_thread(repo.poll_events_since, user_id, last_seq)
             events = events or []
-            if events:
-                for event in events:
-                    if not isinstance(event, dict):
-                        continue
-                    frame, last_seq = _event_to_frame(event, last_seq)
-                    yield frame
-                    last_emit_at = time.monotonic()
-            else:
+            emitted_any = False
+            for event in events:
+                if not isinstance(event, dict):
+                    continue
+                if not _should_deliver_event(event, target_account_id):
+                    last_seq = _advance_seq(event, last_seq)
+                    continue
+                frame, last_seq = _event_to_frame(event, last_seq)
+                yield frame
+                last_emit_at = time.monotonic()
+                emitted_any = True
+            if not emitted_any:
                 now = time.monotonic()
                 if now - last_emit_at >= keepalive_interval:
                     yield SSE_KEEPALIVE_FRAME
